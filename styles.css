@@ -290,3 +290,26 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .llogo.xl{width:88px;height:88px;border-radius:var(--r)}.llogo.xl img{width:56px;height:56px}.llogo.xl .fb{font-size:30px}
 .tile.ltile .top{align-items:center}
 .tile.ltile{min-height:132px}
+
+/* ---------- partner directory · v35: page layout v2 (three boxes, benefits, resources) ---------- */
+.toprow.l3{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+@media (max-width:1080px){.toprow.l3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){.toprow.l3{grid-template-columns:1fr}}
+.contact.sm{gap:3px;font-size:14px}
+.card.people .contact.sm{padding:14px 0}
+.contact.sm .name{font-size:16px}
+.contact.sm .tel a{font-family:var(--sans);font-size:15px}
+.contact.sm a[href^=mailto]{font-size:14px}
+.contact.sm .lab{font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:600}
+.lkv{margin:10px 0 2px!important;font-size:13px!important;color:var(--ink2);font-weight:600}
+.lkv:first-child{margin-top:0!important}
+.btn2.ledit{display:inline-flex;align-items:center;text-decoration:none;margin-left:auto}
+.lbrands{display:flex;gap:16px;align-items:baseline;border-top:1px solid var(--hair);padding-top:12px}
+.lbrands .lbt{flex:0 0 auto;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);font-weight:600}
+.lbrow{margin:0 0 4px;font-size:14px;color:var(--ink);display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
+.lbrow:last-child{margin-bottom:0}
+.lbrow .lab{flex:0 0 auto;font-size:13px;color:var(--ink2);min-width:215px}
+@media (max-width:720px){.lbrands{flex-direction:column;gap:6px}.lbrow .lab{min-width:0;flex-basis:100%}}
+.card.md.lcols ul{columns:2;column-gap:40px}
+@media (max-width:720px){.card.md.lcols ul{columns:1}}
+.lres{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}

@@ -1,4 +1,4 @@
-/* Chai Travel Advisors · Partner directory (land) · v1
+/* Chai Travel Advisors · Partner directory (land) · v35
    Admin-only preview. Loaded after app.js; uses its sb, app, esc, linkify, isAdmin helpers.
    Routes: #/partners · #/partners/<category> · #/partner/<slug> */
 const LAND_CATS = [
@@ -153,6 +153,77 @@ async function renderPartnerCategory(key, alive = () => true) {
   const sel = document.getElementById('lsub'); if (sel) sel.onchange = () => { landSub = sel.value; renderPartnerCategory(key); };
 }
 
+
+/* ---------- v35: partner page layout v2 (pilot) ----------
+   Three boxes across the top (main + entertainment contact · booking details · additional contacts),
+   then Program Benefits, then Additional Resources. A parent group's sub-brands sit in the page header.
+   Sections are placed by heading: "Brands", "How to Book", "Program Information", "Program Benefits",
+   "Additional Contacts"; any other heading lands under Additional Resources.
+   Pages listed in LAND_V2 use this layout; everything else keeps the v1 layout until rolled out. */
+const LAND_V2 = new Set(['ihg-intercontinental-hotel-group-luxury-lifestyle-destined']);
+const landSecKey = h => {
+  h = String(h || '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z ]/g, '').trim();
+  if (/^(sub ?)?brands$/.test(h)) return 'brands';
+  if (h === 'how to book') return 'book';
+  if (/^program info(rmation)?$/.test(h)) return 'program';
+  if (h === 'program benefits') return 'benefits';
+  if (h === 'additional contacts') return 'contacts';
+  return 'more';
+};
+/* "Brands" section text → rows: a plain line is a collection label, "- " lines are its brands */
+function landBrandRows(body) {
+  const rows = []; let cur = null;
+  for (const raw of String(body || '').split('\n')) {
+    const l = raw.trim(); if (!l) continue;
+    if (l.startsWith('- ')) { if (!cur) rows.push(cur = { label: '', items: [] }); cur.items.push(l.slice(2).trim()); }
+    else rows.push(cur = { label: l.replace(/\*/g, '').replace(/:$/, ''), items: [] });
+  }
+  return rows.filter(r => r.items.length);
+}
+function landPartnerV2(p, cat, contacts, sections, links, listings) {
+  const kindName = { main: 'Main contact', entertainment: 'Entertainment contact', groups: 'Groups', additional: 'Additional contact', reservations: 'Reservations', other: 'Contact' };
+  const tel = ph => { const d = ph.replace(/\D/g, ''); return (d.startsWith('1') || ph.trim().startsWith('+')) ? '+' + d : '+1' + d; };
+  const person = (c, small) => `<div class="contact${small ? ' sm' : ''}">
+      <span class="lab">${esc(c.label || kindName[c.kind] || '')}</span>
+      ${c.name ? `<span class="name">${esc(c.name)}</span>` : ''}
+      ${c.title ? `<span class="muted" style="font-size:13px">${esc(c.title)}</span>` : ''}
+      ${c.phone ? `<span class="tel"><a href="tel:${tel(c.phone)}">${esc(c.phone)}</a></span>` : ''}
+      ${c.email ? `<span><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></span>` : ''}
+      ${c.notes ? `<span class="muted" style="font-size:13px">${linkify(c.notes)}</span>` : ''}</div>`;
+  const rank = { main: 0, entertainment: 1 };
+  const lead = contacts.filter(c => c.kind in rank).sort((a, b) => rank[a.kind] - rank[b.kind] || a.position - b.position);
+  const rest = contacts.filter(c => !(c.kind in rank));
+  const by = k => sections.filter(s => landSecKey(s.heading) === k);
+  const body = k => by(k).map(s => mdHtml(s.body)).join('');
+  const fact = (label, html) => html ? `<div class="lfact"><span class="lab">${label}</span><div class="md">${html}</div></div>` : '';
+  const sub = (label, v) => v ? `<p class="lkv"><span>${label}</span></p>${mdHtml(v)}` : '';
+  const howTo = sub('Reservations', p.reservations) + sub('GDS rate code', p.rate_codes) + sub('Agency account', p.agency_account) + body('book');
+  const booking = fact('Commission levels', p.commission ? mdHtml(p.commission) : '') + fact('How to book', howTo) + fact('Program information', body('program'));
+  const moreContacts = rest.map(c => person(c, true)).join('') + by('contacts').map(s => `<div class="contact sm md">${mdHtml(s.body)}</div>`).join('');
+  const brandRows = by('brands').flatMap(s => landBrandRows(s.body));
+  const names = [...new Set(listings.map(l => l.display_name).filter(n => n && n.toLowerCase() !== p.name.toLowerCase()))];
+  const brands = brandRows.length ? brandRows.map(r => `<p class="lbrow">${r.label ? `<span class="lab">${esc(r.label)}</span>` : ''}<span>${r.items.map(esc).join(' · ')}</span></p>`).join('')
+    : names.length > 1 ? `<p class="lbrow"><span>${names.map(esc).join(' · ')}</span></p>` : '';
+  const main = [];
+  if (isAdmin() && p.needs_review) main.push(`<p class="chai-note admin">${ICON_INFO}<span><b>Needs review (admins only):</b> ${esc(p.review_notes || '')}</span></p>`);
+  main.push(`<div class="toprow l3">
+    <div class="sec"><h3>Main contact</h3><div class="card people">${lead.map(c => person(c)).join('') || '<p class="empty" style="padding:20px 0">No contact on file.</p>'}</div></div>
+    <div class="sec"><h3>Booking details</h3><div class="card lfacts">${booking || '<p class="empty" style="padding:20px 0">No booking details on file.</p>'}</div></div>
+    <div class="sec"><h3>Additional contacts</h3><div class="card people">${moreContacts || '<p class="empty" style="padding:20px 0">None on file.</p>'}</div></div>
+  </div>`);
+  if (by('benefits').length) main.push(`<div class="sec"><h3>Program benefits</h3><div class="card md lcols">${body('benefits')}</div></div>`);
+  const more = by('more'), places = p.category === 'dmc' ? [...new Set(listings.map(l => l.subcategory).filter(Boolean))].sort() : [];
+  if (places.length) main.push(`<div class="sec"><h3>Destinations<small>${places.length}</small></h3><div class="card"><p>${places.map(esc).join(' · ')}</p></div></div>`);
+  if (more.length || links.length) main.push(`<div class="sec"><h3>Additional resources</h3>${more.length ? `<div class="lres">${more.map(s => `<div class="card md">${s.heading && landSecKey(s.heading) === 'more' && !/^(additional )?resources$/i.test(s.heading.trim()) ? `<h4 style="margin-top:0">${esc(s.heading)}</h4>` : ''}${mdHtml(s.body)}</div>`).join('')}</div>` : ''}${links.length ? `<div class="card links" style="margin-top:${more.length ? 16 : 0}px">${links.map(l => `<a href="${esc(l.url.startsWith('/') ? 'https://chaitravel.sharepoint.com' + l.url : l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>` : ''}</div>`);
+  app.innerHTML = `
+  <div class="ahead-wrap"><div class="wrap-in">
+    <p class="crumb"><a href="#/partners">Partners</a><span>›</span><a href="#/partners/${esc(cat.key)}">${esc(cat.name)}</a><span>›</span><b>${esc(p.name)}</b></p>
+    <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}${isAdmin() ? `<a class="btn2 ledit" href="#/partner/${esc(p.slug)}/edit">Edit partner</a>` : ''}</div>
+      ${brands ? `<div class="lbrands"><span class="lbt">Brands</span><div>${brands}</div></div>` : `<p class="meta">${esc(cat.name)}</p>`}</div></div>
+  </div></div>
+  <div class="body"><div class="wrap-in"><div class="mainc">${main.join('')}</div></div></div>`;
+}
+
 async function renderPartner(slug, alive = () => true) {
   if (!landGate()) return;
   app.innerHTML = '<p class="muted">Loading…</p>';
@@ -168,6 +239,7 @@ async function renderPartner(slug, alive = () => true) {
   if (!alive()) return;
   app.className = '';
   const cat = landCat(p.category) || { name: 'Partners', key: '' };
+  if (LAND_V2.has(p.slug)) return landPartnerV2(p, cat, contacts || [], sections || [], links || [], listings || []);
   const kindName = { main: 'Main contact', entertainment: 'Entertainment', groups: 'Groups', additional: 'Additional contact', reservations: 'Reservations', other: 'Contact' };
   const tel = ph => { const d = ph.replace(/\D/g, ''); return (d.startsWith('1') || ph.trim().startsWith('+')) ? '+' + d : '+1' + d; };
   const fact = (label, v) => v ? `<div class="lfact"><span class="lab">${label}</span><div class="md">${mdHtml(v)}</div></div>` : '';
