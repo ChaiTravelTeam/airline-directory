@@ -313,3 +313,12 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .card.md.lcols ul{columns:2;column-gap:40px}
 @media (max-width:720px){.card.md.lcols ul{columns:1}}
 .lres{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+
+/* ---------- partner directory · v36: partner-type ribbon ---------- */
+.lrib{position:sticky;top:73px;z-index:15;background:var(--band);border-bottom:1px solid var(--hair)}
+.lrib .wrap-in{display:flex;gap:26px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.lrib .wrap-in::-webkit-scrollbar{display:none}
+.lrib a{flex:0 0 auto;padding:13px 0 11px;font-size:14px;font-weight:500;color:var(--ink2);border-bottom:2px solid transparent}
+.lrib a:hover{color:var(--ink);text-decoration:none}
+.lrib a.on{color:var(--ink);border-bottom-color:var(--navy)}
+@media (max-width:720px){.lrib{position:static}.lrib .wrap-in{gap:20px}}

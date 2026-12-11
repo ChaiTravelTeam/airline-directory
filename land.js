@@ -1,4 +1,4 @@
-/* Chai Travel Advisors · Partner directory (land) · v35
+/* Chai Travel Advisors · Partner directory (land) · v36
    Admin-only preview. Loaded after app.js; uses its sb, app, esc, linkify, isAdmin helpers.
    Routes: #/partners · #/partners/<category> · #/partner/<slug> */
 const LAND_CATS = [
@@ -6,11 +6,11 @@ const LAND_CATS = [
   { key: 'cruise', name: 'Cruise Lines', one: 'cruise line' },
   { key: 'tour_operator', name: 'Tour Operators', one: 'tour operator' },
   { key: 'dmc', name: 'DMCs', one: 'DMC', sub: 'Country' },
-  { key: 'villa', name: 'Villas & Apartments', one: 'villa partner' },
-  { key: 'ground', name: 'Ground Transportation', one: 'ground partner' },
+  { key: 'villa', name: 'Villas & Apartments', short: 'Villas', one: 'villa partner' },
+  { key: 'ground', name: 'Ground Transportation', short: 'Ground', one: 'ground partner' },
   { key: 'insurance', name: 'Insurance', one: 'insurer' },
-  { key: 'rep_company', name: 'Representation Companies', one: 'rep company' },
-  { key: 'service', name: 'Services & Miscellaneous', one: 'service' },
+  { key: 'rep_company', name: 'Representation Companies', short: 'Rep Companies', one: 'rep company' },
+  { key: 'service', name: 'Services & Miscellaneous', short: 'Services', one: 'service' },
   { key: 'private_jet', name: 'Private Jet', one: 'operator' }
 ];
 const U = id => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=1400&q=70`;
@@ -34,6 +34,12 @@ function landLogo(p, cls = '') {
 }
 const landCat = k => LAND_CATS.find(c => c.key === k);
 let LISTINGS = null, landQ = '', landSub = '';
+
+/* v36: secondary ribbon under the header on every Partners page — one link per partner type */
+function landRibbon(active) {
+  const has = k => !LISTINGS || LISTINGS.some(l => l.category === k);
+  return `<nav class="lrib" aria-label="Partner types"><div class="wrap-in"><a href="#/partners" class="${active ? '' : 'on'}">All partners</a>${LAND_CATS.filter(c => has(c.key)).map(c => `<a href="#/partners/${c.key}" class="${c.key === active ? 'on' : ''}" title="${esc(c.name)}">${esc(c.short || c.name)}</a>`).join('')}</div></nav>`;
+}
 
 async function loadListings() {
   if (LISTINGS) return LISTINGS;
@@ -90,7 +96,7 @@ async function renderPartnersHome(alive = () => true) {
   const hits = hay.length ? list.filter(l => hay.every(w => (l.display_name + ' ' + l.partners.name + ' ' + (l.subcategory || '')).toLowerCase().includes(w))) : [];
   const seen = new Set(), found = [];
   for (const l of hits) { if (seen.has(l.partners.id)) continue; seen.add(l.partners.id); found.push(l); }
-  app.innerHTML = `
+  app.innerHTML = `${landRibbon('')}
   <section class="hero lhero"><div class="wrap-in">
     <p class="kicker">Admin preview · ${total} partners</p>
     <h1>Find a partner.</h1>
@@ -140,7 +146,7 @@ async function renderPartnerCategory(key, alive = () => true) {
       return items.length ? `<div class="grp"><h3>${esc(g || cat.name)}<small>${items.length}</small></h3></div><div class="grid">${items.map(landTile).join('')}</div>` : '';
     }).join('');
   }
-  app.innerHTML = `
+  app.innerHTML = `${landRibbon(key)}
   <section class="hero lband" style="background-image:linear-gradient(90deg,rgba(20,24,32,.82),rgba(20,24,32,.45)),${(LAND_PHOTOS[key] || []).map(id => `url('${U(id)}')`).join(',') || 'none'}"><div class="wrap-in">
     <p class="kicker"><a href="#/partners">Partners</a> · ${new Set(all.map(l => l.partners.id)).size} on file</p>
     <h1>${esc(cat.name)}</h1>
@@ -215,7 +221,7 @@ function landPartnerV2(p, cat, contacts, sections, links, listings) {
   const more = by('more'), places = p.category === 'dmc' ? [...new Set(listings.map(l => l.subcategory).filter(Boolean))].sort() : [];
   if (places.length) main.push(`<div class="sec"><h3>Destinations<small>${places.length}</small></h3><div class="card"><p>${places.map(esc).join(' · ')}</p></div></div>`);
   if (more.length || links.length) main.push(`<div class="sec"><h3>Additional resources</h3>${more.length ? `<div class="lres">${more.map(s => `<div class="card md">${s.heading && landSecKey(s.heading) === 'more' && !/^(additional )?resources$/i.test(s.heading.trim()) ? `<h4 style="margin-top:0">${esc(s.heading)}</h4>` : ''}${mdHtml(s.body)}</div>`).join('')}</div>` : ''}${links.length ? `<div class="card links" style="margin-top:${more.length ? 16 : 0}px">${links.map(l => `<a href="${esc(l.url.startsWith('/') ? 'https://chaitravel.sharepoint.com' + l.url : l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div>` : ''}</div>`);
-  app.innerHTML = `
+  app.innerHTML = `${landRibbon(p.category)}
   <div class="ahead-wrap"><div class="wrap-in">
     <p class="crumb"><a href="#/partners">Partners</a><span>›</span><a href="#/partners/${esc(cat.key)}">${esc(cat.name)}</a><span>›</span><b>${esc(p.name)}</b></p>
     <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}${isAdmin() ? `<a class="btn2 ledit" href="#/partner/${esc(p.slug)}/edit">Edit partner</a>` : ''}</div>
@@ -234,7 +240,8 @@ async function renderPartner(slug, alive = () => true) {
     sb.from('partner_contacts').select('*').eq('partner_id', p.id).order('position'),
     sb.from('partner_sections').select('*').eq('partner_id', p.id).order('position'),
     sb.from('partner_links').select('*').eq('partner_id', p.id).order('position'),
-    sb.from('partner_listings').select('category,subcategory,display_name').eq('partner_id', p.id).order('position')
+    sb.from('partner_listings').select('category,subcategory,display_name').eq('partner_id', p.id).order('position'),
+    loadListings().catch(() => null)
   ]);
   if (!alive()) return;
   app.className = '';
@@ -260,7 +267,7 @@ async function renderPartner(slug, alive = () => true) {
   if (places.length) main.push(`<div class="sec"><h3>Destinations<small>${places.length}</small></h3><div class="card"><p>${places.map(esc).join(' · ')}</p></div></div>`);
   for (const s of (sections || [])) main.push(`<div class="sec">${s.heading ? `<h3>${esc(s.heading)}</h3>` : ''}<div class="card md">${mdHtml(s.body)}</div></div>`);
   if ((links || []).length) main.push(`<div class="sec"><h3>Links</h3><div class="card links">${links.map(l => `<a href="${esc(l.url.startsWith('/') ? 'https://chaitravel.sharepoint.com' + l.url : l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join('')}</div></div>`);
-  app.innerHTML = `
+  app.innerHTML = `${landRibbon(p.category)}
   <div class="ahead-wrap"><div class="wrap-in">
     <p class="crumb"><a href="#/partners">Partners</a><span>›</span><a href="#/partners/${esc(cat.key)}">${esc(cat.name)}</a><span>›</span><b>${esc(p.name)}</b></p>
     <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}</div>
