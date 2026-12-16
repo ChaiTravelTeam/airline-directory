@@ -25,11 +25,13 @@ function accRows(grid) {           // grid: array of arrays; first row with an e
 async function renderAccess(alive = () => true) {
   if (!landGate()) return;
   app.innerHTML = '<p class="muted">Loading…</p>';
-  const [{ data: companies, error: e1 }, { data: access, error: e2 }, { data: allow, error: e3 }] = await Promise.all([
-    sb.from('companies').select('*').order('name'), sb.from('user_access').select('*'), sb.from('allowlist').select('*').order('email')]);
+  const [{ data: companies, error: e1 }, { data: access, error: e2 }, { data: allow, error: e3 }, { data: codeRows }] = await Promise.all([
+    sb.from('companies').select('*').order('name'), sb.from('user_access').select('*'), sb.from('allowlist').select('*').order('email'),
+    sb.from('advisor_codes').select('pcc,advisor_code,email').order('advisor_code')]);
   if (!alive()) return;
   if (e1 || e2 || e3) { app.innerHTML = `<p class="empty">Couldn’t load (${esc((e1 || e2 || e3).message)}).</p>`; return; }
   app.className = 'epage';
+  const codes = codeRows || [], codesOf = email => codes.filter(c => c.email === email), codeText = email => [...new Set(codesOf(email).map(c => c.advisor_code))].join(', ');
   const accBy = Object.fromEntries(access.map(a => [a.email, a])), coBy = Object.fromEntries(companies.map(c => [c.id, c]));
   const eff = u => { if (u.role === 'admin') return ACC_MODULES.map(m => m[0]); const a = accBy[u.email]; if (!a) return ['air']; const base = (coBy[a.company_id]?.default_modules) || ['air']; return [...new Set([...base, ...a.extra_modules])].filter(m => !a.removed_modules.includes(m)); };
   app.innerHTML = `
@@ -40,7 +42,7 @@ async function renderAccess(alive = () => true) {
     ${companies.map(c => `<div class="erow"><div class="etext"><b>${esc(c.name)}</b>${c.iata ? ' · IATA ' + esc(c.iata) : ' · <span class="muted">no IATA</span>'} · sees ${esc(accMods(c.default_modules))} · ${access.filter(a => a.company_id === c.id).length} people</div><div class="eact"><button class="btn2 mini" data-co="${c.id}">Edit</button></div></div>`).join('')}</section>
   <section class="s"><h3>People <small>${allow.length}</small> <button class="btn2 mini" id="imp">Import from Excel</button> <button class="btn2 mini" id="tpl">Download template</button><input type="file" id="impf" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden></h3>
     <div class="tools"><input type="search" id="pq" placeholder="Filter people…"></div>
-    <div id="plist">${allow.map(u => { const a = accBy[u.email]; return `<div class="erow" data-h="${esc((u.email + ' ' + (u.full_name || '') + ' ' + (coBy[a?.company_id]?.name || '')).toLowerCase())}"><div class="etext"><b>${esc(u.full_name || u.email)}</b>${u.full_name ? ' · ' + esc(u.email) : ''}${u.role === 'admin' ? ' · admin' : ''}${u.is_active ? '' : ' · <span class="muted">inactive</span>'}<br><span class="muted">${esc(coBy[a?.company_id]?.name || 'No company')}${a?.iata ? ' · IATA ' + esc(a.iata) : ''} · sees ${esc(accMods(eff(u)))}</span></div><div class="eact"><button class="btn2 mini" data-u="${esc(u.email)}">Access</button></div></div>`; }).join('')}</div></section>`;
+    <div id="plist">${allow.map(u => { const a = accBy[u.email]; return `<div class="erow" data-h="${esc((u.email + ' ' + (u.full_name || '') + ' ' + (coBy[a?.company_id]?.name || '') + ' ' + codeText(u.email)).toLowerCase())}"><div class="etext"><b>${esc(u.full_name || u.email)}</b>${u.full_name ? ' · ' + esc(u.email) : ''}${u.role === 'admin' ? ' · admin' : ''}${u.is_active ? '' : ' · <span class="muted">inactive</span>'}<br><span class="muted">${esc(coBy[a?.company_id]?.name || 'No company')}${a?.iata ? ' · IATA ' + esc(a.iata) : ''}${codeText(u.email) ? ' · advisor code ' + esc(codeText(u.email)) : ''} · sees ${esc(accMods(eff(u)))}</span></div><div class="eact"><button class="btn2 mini" data-u="${esc(u.email)}">Access</button></div></div>`; }).join('')}</div></section>`;
   const again = () => renderAccess();
   const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', hint: 'comma-separated: air, land, hr, accounting, clients' }, { key: 'notes', label: 'Notes' }];
   const coSave = async (v, id) => { if (!v || !v.name) return; const row = { name: v.name, iata: v.iata, notes: v.notes, default_modules: accParseMods(v.default_modules).length ? accParseMods(v.default_modules) : ['air'] }; const { error } = id ? await sb.from('companies').update(row).eq('id', id) : await sb.from('companies').insert(row); if (error) return toast(error.message, true); toast('Saved'); again(); };
@@ -51,12 +53,22 @@ async function renderAccess(alive = () => true) {
     const v = await modalForm('Access for ' + email, [
       { key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...companies.map(c => [c.id, c.name])] },
       { key: 'iata', label: 'IATA', hint: 'leave blank to use the company’s' },
+      { key: 'codes', label: 'Advisor code', hint: 'two-character Sabre agent ID; decides whose clients this person sees. Separate more than one with a comma' },
       { key: 'extra_modules', label: 'Extra sections for this person', hint: 'comma-separated: air, land, hr, accounting, clients' },
       { key: 'removed_modules', label: 'Sections to hide from this person', hint: 'comma-separated' }],
-      { company_id: a.company_id || '', iata: a.iata || '', extra_modules: (a.extra_modules || []).join(', '), removed_modules: (a.removed_modules || []).join(', ') });
+      { company_id: a.company_id || '', iata: a.iata || '', codes: codeText(email), extra_modules: (a.extra_modules || []).join(', '), removed_modules: (a.removed_modules || []).join(', ') });
     if (!v) return;
+    const want = [...new Set(String(v.codes || '').toUpperCase().split(/[,;\s]+/).filter(Boolean))], mine = codesOf(email);
+    const bad = want.filter(c => !/^[A-Z0-9]{2}$/.test(c));
+    if (bad.length) return toast(`Nothing saved: “${bad[0]}” is not a two-character advisor code`, true);
+    const taken = codes.find(c => c.email !== email && want.includes(c.advisor_code));
+    if (taken) return toast(`Nothing saved: advisor code ${taken.advisor_code} already belongs to ${taken.email}. Remove it there first.`, true);
     const { error } = await sb.from('user_access').upsert({ email, company_id: v.company_id || null, iata: v.iata, extra_modules: accParseMods(v.extra_modules), removed_modules: accParseMods(v.removed_modules), updated_at: new Date().toISOString() }, { onConflict: 'email' });
-    if (error) return toast(error.message, true); toast('Saved'); again();
+    if (error) return toast(error.message, true);
+    for (const c of mine.filter(c => !want.includes(c.advisor_code))) { const { error: e } = await sb.from('advisor_codes').delete().eq('pcc', c.pcc).eq('advisor_code', c.advisor_code).eq('email', email); if (e) { toast('Access saved, but the advisor code was not removed: ' + e.message, true); return again(); } }
+    const add = want.filter(c => !mine.some(m => m.advisor_code === c)).map(c => ({ pcc: '*', advisor_code: c, email }));
+    if (add.length) { const { error: e } = await sb.from('advisor_codes').insert(add); if (e) { toast('Access saved, but the advisor code was not: ' + e.message, true); return again(); } }
+    toast('Saved'); again();
   });
   const pq = document.getElementById('pq'); pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#plist .erow').forEach(r => r.style.display = w.every(x => r.dataset.h.includes(x)) ? '' : 'none'); };
   document.getElementById('tpl').onclick = () => { const csv = 'Email,Name,Role,Company,IATA\njane@example.com,Jane Doe,user,' + (companies[0]?.name || 'Chai Travel') + ',\n'; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'people-import-template.csv'; a.click(); };
