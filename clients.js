@@ -65,16 +65,40 @@ async function renderClients(alive = () => true) {
   const w = clientsQ.toLowerCase().split(/\s+/).filter(Boolean);
   const rows = clients.filter(c => { const h = `${c.given_name} ${c.surname} ${c.preferred_name || ''} ${c.email || ''} ${c.client_groups?.name || ''} ${c.advisor_code || ''}`.toLowerCase(); return w.every(x => h.includes(x)) && (!clientsStage || (by[c.id] || []).some(r => r.status === 'submitted' && (r.stage || 'new') === clientsStage)); });
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
-  <div class="ahead"><h2>Clients</h2><span class="src">${clients.length} ${clients.length === 1 ? 'client' : 'clients'}${isAdmin() ? ' · you see everyone’s as an admin' : ''}</span></div>
+  <div class="ahead"><h2>Clients</h2><span class="src">${clients.length} ${clients.length === 1 ? 'client' : 'clients'}${isAdmin() ? ' · you see everyone’s as an admin' : ''}</span><span class="cbtns"><button class="btn2 mini primary" id="cadd">Add client</button></span></div>
   ${fresh.length ? `<section class="s"><h3>New trip requests (${fresh.length})</h3>${fresh.map(r => `<div class="erow"><div class="etext">${C_NEW} <b><a href="#/client/${r.client_id}">${esc(cName(cBy[r.client_id]))}</a></b>${r.label ? ' · ' + esc(r.label) : ''} · <span class="muted">answered ${cDay(r.submitted_at)}</span></div><div class="eact"><a class="btn2 mini clinkbtn" href="#/client/${r.client_id}">Read answers</a></div></div>`).join('')}</section>` : ''}
   <section class="s"><div class="tools ctools"><input type="search" id="cq" placeholder="Search name, email or group" value="${esc(clientsQ)}"><label class="lsel">Stage <select id="cstagef"><option value="">Any</option>${C_STAGES.map(([k, l]) => `<option value="${k}" ${clientsStage === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
   ${clients.length ? `<div class="wrap"><table><thead><tr><th>Client</th><th>Group</th>${isAdmin() ? '<th>Advisor</th>' : ''}<th>Sabre profile</th><th>Trip requests</th><th></th></tr></thead><tbody>
-  ${rows.map(c => `<tr><td><a href="#/client/${c.id}"><b>${esc(cName(c))}</b></a>${c.email ? `<br><span class="muted">${esc(c.email)}</span>` : ''}</td><td>${esc(c.client_groups?.name || '—')}</td>${isAdmin() ? `<td>${esc(c.advisor_code || '—')}</td>` : ''}<td>${esc(c.intake_status || '—')}</td><td>${summary(c)}</td><td class="eact"><button class="btn2 mini" data-req="${c.id}">Request a trip</button></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No clients match.</td></tr>`}
+  ${rows.map(c => `<tr><td><a href="#/client/${c.id}"><b>${esc(cName(c))}</b></a>${c.email ? `<br><span class="muted">${esc(c.email)}</span>` : ''}</td><td>${esc(c.client_groups?.name || '—')}</td>${isAdmin() ? `<td>${esc(c.advisor_code || '—')}</td>` : ''}<td>${c.intake_status ? esc(c.intake_status) : '<span class="muted">No profile yet</span>'}</td><td>${summary(c)}</td><td class="eact"><button class="btn2 mini" data-req="${c.id}">Request a trip</button></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No clients match.</td></tr>`}
   </tbody></table></div>` : '<p class="empty">No clients yet. A client appears here once their traveller profile form has been received.</p>'}</section>`;
   const cq = document.getElementById('cq'); cq.oninput = e => { clientsQ = e.target.value; const pos = cq.selectionStart; renderClients(alive).then(() => { const n = document.getElementById('cq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  document.getElementById('cadd').onclick = () => clientAdd(clients);
   document.getElementById('cstagef').onchange = e => { clientsStage = e.target.value; renderClients(alive); };
   app.querySelectorAll('[data-req]').forEach(b => b.onclick = () => clientRequestTrip(cBy[b.dataset.req], () => renderClients(alive)));
   window.scrollTo(0, 0);
+}
+
+/* ---------- add a client by hand ---------- */
+// For someone with no traveller profile yet. If their profile form arrives later with the same name and email,
+// the database joins it to this record instead of making a second client.
+async function clientAdd(existing) {
+  const { data: codes, error: e0 } = await sb.from('advisor_codes').select('advisor_code,email').order('advisor_code');
+  if (e0) return toast(e0.message, true);
+  if (!codes.length) return toast('No advisor code is linked to your sign-in yet, so there is nowhere to file the client. Please ask an admin.', true);
+  const uniq = [...new Map(codes.map(c => [c.advisor_code + '|' + c.email, c])).values()];
+  const mine = uniq.find(c => c.email === String(profile.email || '').toLowerCase());
+  const fields = [{ key: 'given_name', label: 'First name' }, { key: 'surname', label: 'Last name' }, { key: 'email', label: 'Email', type: 'email', hint: 'used to join their traveller profile to this record later' }];
+  if (uniq.length > 1) fields.push({ key: 'advisor_code', label: 'Advisor', type: 'select', options: uniq.map(c => [c.advisor_code, isAdmin() ? `${c.advisor_code} · ${c.email}` : c.advisor_code]) });
+  const v = await modalForm('Add client', fields, { advisor_code: (mine || uniq[0]).advisor_code }, 'Add client');
+  if (!v) return;
+  if (!v.given_name || !v.surname) return toast('First and last name are both needed.', true);
+  const email = v.email ? v.email.toLowerCase() : null;
+  if (email && !/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(email)) return toast('That email address doesn’t look right.', true);
+  const dup = email && existing.find(c => (c.email || '').toLowerCase() === email);
+  if (dup && !(await confirmBox(`${cName(dup)} is already on the list with that email. Add another client anyway?`))) return;
+  const { data, error } = await sb.from('clients').insert({ given_name: v.given_name, surname: v.surname, email, advisor_code: v.advisor_code || uniq[0].advisor_code }).select('id').single();
+  if (error) return toast(error.message, true);
+  toast('Client added'); location.hash = '#/client/' + data.id;
 }
 
 /* ---------- request a trip ---------- */
