@@ -1,4 +1,4 @@
-/* Chai Travel Advisors · Partner directory (land) · v36
+/* Chai Travel Advisors · Partner directory (land) · v37
    Admin-only preview. Loaded after app.js; uses its sb, app, esc, linkify, isAdmin helpers.
    Routes: #/partners · #/partners/<category> · #/partner/<slug> */
 const LAND_CATS = [
@@ -33,7 +33,10 @@ function landLogo(p, cls = '') {
   return `<span class="llogo ${cls} ${src ? '' : 'nologo'}">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nologo');this.remove()">` : ''}<span class="fb">${esc(landInitials(p.name))}</span></span>`;
 }
 const landCat = k => LAND_CATS.find(c => c.key === k);
-let LISTINGS = null, landQ = '', landSub = '';
+let LISTINGS = null, landQ = '', landSub = '', landPref = false;
+const LAND_PREF_MARK = '<span class="lmark">Preferred</span>';
+/* v37: admins get a one-click Preferred switch (land-edit.js); everyone else sees the badge */
+const landPrefMark = p => (isAdmin() && typeof landPrefSwitch === 'function') ? landPrefSwitch(p) : (p.is_preferred ? LAND_PREF_MARK : '');
 
 /* v36: secondary ribbon under the header on every Partners page — one link per partner type */
 function landRibbon(active) {
@@ -115,8 +118,8 @@ async function renderPartnersHome(alive = () => true) {
 function landTile(l) {
   const p = l.partners, alias = l.display_name && l.display_name.toLowerCase() !== p.name.toLowerCase();
   const comm = (p.commission || '').split('\n')[0].replace(/\*/g, '').slice(0, 28);
-  return `<a class="tile ltile" href="#/partner/${esc(p.slug)}" title="${esc(p.name)}">
-    <span class="top">${landLogo({ name: l.display_name || p.name, website_domain: l.website_domain || p.website_domain, logo_url: l.logo_url || p.logo_url })}<span class="lchips">${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.needs_review && isAdmin() ? '<span class="chip warn">Review</span>' : ''}</span></span>
+  return `<a class="tile ltile${p.is_preferred ? ' pref' : ''}" href="#/partner/${esc(p.slug)}" title="${esc(p.name)}">
+    <span class="top">${landLogo({ name: l.display_name || p.name, website_domain: l.website_domain || p.website_domain, logo_url: l.logo_url || p.logo_url })}<span class="lchips">${p.is_preferred ? LAND_PREF_MARK : ''}${p.needs_review && isAdmin() ? '<span class="chip warn">Review</span>' : ''}</span></span>
     <span class="txt"><span class="nm">${esc(l.display_name || p.name)}</span><span class="lsub">${alias ? esc(p.name) : (comm ? 'Commission ' + esc(comm) : '&nbsp;')}</span></span></a>`;
 }
 
@@ -130,6 +133,11 @@ async function renderPartnerCategory(key, alive = () => true) {
   const hay = landQ.toLowerCase().split(/\s+/).filter(Boolean);
   let rows = all.filter(l => hay.every(w => (l.display_name + ' ' + l.partners.name + ' ' + (l.subcategory || '')).toLowerCase().includes(w)));
   const subs = [...new Set(all.map(l => l.subcategory).filter(Boolean))];
+  /* v37: "Preferred only" filter, offered once the category has at least one preferred partner */
+  const anyPref = all.some(l => l.partners.is_preferred);
+  if (!anyPref) landPref = false;
+  if (landPref) rows = rows.filter(l => l.partners.is_preferred);
+  const prefBox = anyPref ? `<label class="lsel lchk"><input type="checkbox" id="lprefonly"${landPref ? ' checked' : ''}> Preferred only</label>` : '';
   let body;
   if (cat.sub) {           // many-to-many (DMC by country): one tile per partner, filter by country
     subs.sort((a, b) => a.localeCompare(b));
@@ -137,11 +145,11 @@ async function renderPartnerCategory(key, alive = () => true) {
     const seen = new Set(), uniq = [];
     for (const l of rows) { if (seen.has(l.partners.id)) continue; seen.add(l.partners.id); uniq.push({ ...l, display_name: l.partners.name }); }
     uniq.sort((a, b) => a.display_name.localeCompare(b.display_name));
-    body = `<div class="filters"><label class="lsel">${esc(cat.sub)} <select id="lsub"><option value="">All</option>${subs.map(s => `<option${s === landSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label><p class="count">${uniq.length} ${esc(cat.name)}</p></div>
+    body = `<div class="filters"><label class="lsel">${esc(cat.sub)} <select id="lsub"><option value="">All</option>${subs.map(s => `<option${s === landSub ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select></label>${prefBox}<p class="count">${uniq.length} ${esc(cat.name)}</p></div>
       ${uniq.length ? `<div class="grid">${uniq.map(landTile).join('')}</div>` : '<p class="nores">No partners match.</p>'}`;
   } else {
     const groups = subs.length ? subs : [null];
-    body = (rows.length ? '' : '<p class="nores">No partners match.</p>') + groups.map(g => {
+    body = (prefBox ? `<div class="filters">${prefBox}<p class="count">${new Set(rows.map(l => l.partners.id)).size} ${esc(cat.name)}</p></div>` : '') + (rows.length ? '' : '<p class="nores">No partners match.</p>') + groups.map(g => {
       const items = rows.filter(l => (l.subcategory || null) === g).sort((a, b) => a.display_name.localeCompare(b.display_name));
       return items.length ? `<div class="grp"><h3>${esc(g || cat.name)}<small>${items.length}</small></h3></div><div class="grid">${items.map(landTile).join('')}</div>` : '';
     }).join('');
@@ -157,6 +165,7 @@ async function renderPartnerCategory(key, alive = () => true) {
   const qi = document.getElementById('lq');
   qi.oninput = e => { landQ = e.target.value; const pos = qi.selectionStart; renderPartnerCategory(key).then(() => { const n = document.getElementById('lq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
   const sel = document.getElementById('lsub'); if (sel) sel.onchange = () => { landSub = sel.value; renderPartnerCategory(key); };
+  const po = document.getElementById('lprefonly'); if (po) po.onchange = () => { landPref = po.checked; renderPartnerCategory(key); };
 }
 
 
@@ -224,10 +233,11 @@ function landPartnerV2(p, cat, contacts, sections, links, listings) {
   app.innerHTML = `${landRibbon(p.category)}
   <div class="ahead-wrap"><div class="wrap-in">
     <p class="crumb"><a href="#/partners">Partners</a><span>›</span><a href="#/partners/${esc(cat.key)}">${esc(cat.name)}</a><span>›</span><b>${esc(p.name)}</b></p>
-    <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}${isAdmin() ? `<a class="btn2 ledit" href="#/partner/${esc(p.slug)}/edit">Edit partner</a>` : ''}</div>
+    <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${landPrefMark(p)}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}${isAdmin() ? `<a class="btn2 ledit" href="#/partner/${esc(p.slug)}/edit">Edit partner</a>` : ''}</div>
       ${brands ? `<div class="lbrands"><span class="lbt">Brands</span><div>${brands}</div></div>` : `<p class="meta">${esc(cat.name)}</p>`}</div></div>
   </div></div>
   <div class="body"><div class="wrap-in"><div class="mainc">${main.join('')}</div></div></div>`;
+  if (typeof landBindPref === 'function') landBindPref(p, () => renderPartner(p.slug));
 }
 
 async function renderPartner(slug, alive = () => true) {
@@ -270,17 +280,18 @@ async function renderPartner(slug, alive = () => true) {
   app.innerHTML = `${landRibbon(p.category)}
   <div class="ahead-wrap"><div class="wrap-in">
     <p class="crumb"><a href="#/partners">Partners</a><span>›</span><a href="#/partners/${esc(cat.key)}">${esc(cat.name)}</a><span>›</span><b>${esc(p.name)}</b></p>
-    <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}</div>
+    <div class="ahead">${landLogo(p, 'xl')}<div class="ttl"><div class="row1"><h2>${esc(p.name)}</h2>${landPrefMark(p)}${p.is_archived ? '<span class="chip no">Archived</span>' : ''}</div>
       <p class="meta">${isAdmin() ? `<a class="btn2" style="display:inline-flex;align-items:center;text-decoration:none" href="#/partner/${esc(p.slug)}/edit">Edit partner</a>` : ''}${esc(cat.name)}${p.commission ? ` · Commission ${esc(p.commission.split('\n')[0].replace(/\*/g, ''))}` : ''}</p></div></div>
   </div></div>
   <div class="body"><div class="wrap-in"><div class="mainc">${main.join('')}</div></div></div>`;
+  if (typeof landBindPref === 'function') landBindPref(p, () => renderPartner(p.slug));
 }
 
 /* called from app.js route(); returns a promise when the hash is a land route, else null */
 let landLast = '';
 function landRoute(alive) {
   const h = location.hash;
-  if (h !== landLast) { landQ = ''; landSub = ''; landLast = h; }
+  if (h !== landLast) { landQ = ''; landSub = ''; landPref = false; landLast = h; }
   let m;
   if (/^#\/partners-access/.test(h) && typeof renderAccess === 'function') return renderAccess(alive);
   if ((m = h.match(/^#\/partner\/([a-z0-9\-]+)\/edit/)) && typeof renderPartnerEdit === 'function') return renderPartnerEdit(m[1], alive);
