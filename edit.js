@@ -202,12 +202,30 @@ const closeReport = id => sb.from('reports').update({ resolved_at: new Date().to
 
 /* ---------- admin page ---------- */
 let adminQ = '', closedLimit = 50, closedOpen = false;
+// advisor codes (advisor_codes table): which Sabre agent ID belongs to which person; decides whose clients they see
+const advCodeText = (codes, email) => [...new Set(codes.filter(c => c.email === email).map(c => c.advisor_code))].join(', ');
+function advCodeCheck(codes, email, text) {
+  const want = [...new Set(String(text || '').toUpperCase().split(/[,;\s]+/).filter(Boolean))];
+  const bad = want.find(c => !/^[A-Z0-9]{2}$/.test(c));
+  if (bad) return { err: `Nothing saved: “${bad}” is not a two-character advisor code` };
+  const taken = codes.find(c => c.email !== email && want.includes(c.advisor_code));
+  if (taken) return { err: `Nothing saved: advisor code ${taken.advisor_code} already belongs to ${taken.email}. Remove it there first.` };
+  return { want };
+}
+async function advCodeSave(codes, email, want) {
+  const mine = codes.filter(c => c.email === email);
+  for (const c of mine.filter(c => !want.includes(c.advisor_code))) { const { error } = await sb.from('advisor_codes').delete().eq('pcc', c.pcc).eq('advisor_code', c.advisor_code).eq('email', email); if (error) { toast('Advisor code not removed: ' + error.message, true); return false; } }
+  const add = want.filter(c => !mine.some(m => m.advisor_code === c)).map(c => ({ pcc: '*', advisor_code: c, email }));
+  if (add.length) { const { error } = await sb.from('advisor_codes').insert(add); if (error) { toast('Advisor code not saved: ' + error.message, true); return false; } }
+  return true;
+}
 async function renderAdmin() {
   // company / IATA buckets (user_access + companies); kept beside the allowlist
-  const [{ data: COS0 }, { data: ACC0 }] = await Promise.all([sb.from('companies').select('id,name,iata,default_modules').order('name'), sb.from('user_access').select('*')]);
+  const [{ data: COS0 }, { data: ACC0 }, { data: CODES0 }] = await Promise.all([sb.from('companies').select('id,name,iata,default_modules').order('name'), sb.from('user_access').select('*'), sb.from('advisor_codes').select('pcc,advisor_code,email')]);
+  const CODES = CODES0 || [];
   const COS = COS0 || [], ACC = Object.fromEntries((ACC0 || []).map(a => [a.email, a]));
   const coOf = em => COS.find(c => c.id === ACC[em]?.company_id);
-  const accFields = [{ key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...COS.map(c => [c.id, c.name])] }, { key: 'iata', label: 'IATA', hint: 'blank = use the company’s' }];
+  const accFields = [{ key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...COS.map(c => [c.id, c.name])] }, { key: 'iata', label: 'IATA', hint: 'blank = use the company’s' }, { key: 'codes', label: 'Advisor code', hint: 'two-character Sabre agent ID; decides whose clients this person sees. More than one: separate with a comma' }];
   const saveAcc = async (em, v) => { const cur = ACC[em] || {}; const { error } = await sb.from('user_access').upsert({ email: em, company_id: v.company_id || null, iata: v.iata || null, extra_modules: cur.extra_modules || [], removed_modules: cur.removed_modules || [], updated_at: new Date().toISOString() }, { onConflict: 'email' }); if (error) toast('Company not saved: ' + error.message, true); return !error; };
   if (!profile || profile.role !== 'admin') { app.innerHTML = '<p class="empty">Admins only.</p>'; return; }
   const air = await loadAirlines();
@@ -228,7 +246,7 @@ async function renderAdmin() {
   };
   const offList = (profs || []).filter(p => !p.is_active && !(list || []).some(l => l.email === p.email));
   const unmatched = offList.filter(p => !p.denied_at), denied = offList.filter(p => p.denied_at);
-  const rows = (list || []).filter(u => !adminQ || (u.email + ' ' + (u.full_name || '')).toLowerCase().includes(adminQ.toLowerCase()));
+  const rows = (list || []).filter(u => !adminQ || (u.email + ' ' + (u.full_name || '') + ' ' + advCodeText(CODES, u.email)).toLowerCase().includes(adminQ.toLowerCase()));
   const seen = e => { const p = (profs || []).find(x => x.email === e); return p?.last_seen_at ? new Date(p.last_seen_at).toLocaleDateString() : '<span class="empty">never</span>'; };
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
   <div class="ahead"><h2>Admin</h2><span class="src">${(list || []).length} on the access list · ${(list || []).filter(u => u.role === 'admin').length} admins</span></div>
@@ -238,12 +256,12 @@ async function renderAdmin() {
   ${closed?.length ? `<details class="closed" ${closedOpen ? 'open' : ''}><summary>Recently closed (${closed.length}${moreClosed ? '+' : ''})</summary>${closed.map(r => `<div class="erow"><div class="etext">${repHead(r)} · <span class="muted">closed ${new Date(r.resolved_at).toLocaleDateString()}${r.reported_by ? (r.notified_at ? ` · requester emailed ${new Date(r.notified_at).toLocaleDateString()}` : ' · requester not emailed') : ''}</span><br>${esc(r.suggestion?.summary || r.message.slice(0, 220))}</div><div class="eact">${r.reported_by && !r.notified_at ? `<button class="mini dark" data-notify="${r.id}">Email requester</button>` : ''}<button class="mini" data-reopen="${r.id}">Reopen</button></div></div>`).join('')}${moreClosed ? '<p><button class="mini" data-more-closed>Show 50 more</button></p>' : ''}</details>` : ''}
   <section class="s"><h3>Access list <button class="mini" data-add-user>+ Add person</button> <button class="mini" data-import>Import CSV</button> <a class="mini" href="#/partners-access" style="display:inline-flex;align-items:center;text-decoration:none;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink)">Import from Excel · Companies &amp; access</a></h3>
   <div class="tools"><input type="search" id="aq" placeholder="Search name or email" value="${esc(adminQ)}"></div>
-  <div class="wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Type</th><th>Company</th><th>IATA</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead><tbody>
-  ${rows.map(u => `<tr><td>${esc(u.full_name || '')}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.advisor_type)}</td><td>${esc(coOf(u.email)?.name || '—')}</td><td>${esc(ACC[u.email]?.iata || coOf(u.email)?.iata || '')}</td><td>${u.is_active ? 'yes' : '<span class="exp">no</span>'}</td><td>${seen(u.email)}</td><td class="eact"><button class="mini" data-edit-user="${esc(u.email)}">Edit</button><button class="mini" data-toggle="${esc(u.email)}">${u.is_active ? 'Deactivate' : 'Activate'}</button><button class="mini" data-remove="${esc(u.email)}">Remove</button></td></tr>`).join('')}
+  <div class="wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Type</th><th>Advisor code</th><th>Company</th><th>IATA</th><th>Active</th><th>Last sign-in</th><th></th></tr></thead><tbody>
+  ${rows.map(u => `<tr><td>${esc(u.full_name || '')}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.advisor_type)}</td><td>${esc(advCodeText(CODES, u.email))}</td><td>${esc(coOf(u.email)?.name || '—')}</td><td>${esc(ACC[u.email]?.iata || coOf(u.email)?.iata || '')}</td><td>${u.is_active ? 'yes' : '<span class="exp">no</span>'}</td><td>${seen(u.email)}</td><td class="eact"><button class="mini" data-edit-user="${esc(u.email)}">Edit</button><button class="mini" data-toggle="${esc(u.email)}">${u.is_active ? 'Deactivate' : 'Activate'}</button><button class="mini" data-remove="${esc(u.email)}">Remove</button></td></tr>`).join('')}
   </tbody></table></div></section>`;
   const aq = document.getElementById('aq'); aq.oninput = e => { adminQ = e.target.value; const pos = aq.selectionStart; renderAdmin().then(() => { const n = document.getElementById('aq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
   const byEmail = e => (list || []).find(u => u.email === e);
-  app.querySelector('[data-add-user]').onclick = async () => { const v = await modalForm('Add person', [...F.user, ...accFields]); if (v && v.email) { const em = v.email.toLowerCase(), acc = { company_id: v.company_id, iata: v.iata }; delete v.company_id; delete v.iata; if (await run(sb.from('allowlist').insert({ ...v, email: em, added_by: profile.email }), 'Added')) { if (acc.company_id || acc.iata) await saveAcc(em, acc); renderAdmin(); } } };
+  app.querySelector('[data-add-user]').onclick = async () => { const v = await modalForm('Add person', [...F.user, ...accFields]); if (v && v.email) { const em = v.email.toLowerCase(), acc = { company_id: v.company_id, iata: v.iata }, ck = advCodeCheck(CODES, em, v.codes); if (ck.err) return toast(ck.err, true); delete v.company_id; delete v.iata; delete v.codes; if (await run(sb.from('allowlist').insert({ ...v, email: em, added_by: profile.email }), 'Added')) { if (acc.company_id || acc.iata) await saveAcc(em, acc); await advCodeSave(CODES, em, ck.want); renderAdmin(); } } };
   app.querySelector('[data-import]').onclick = async () => {
     const v = await modalForm('Import people', [{ key: 'csv', label: 'Paste rows', type: 'textarea', rows: 10, hint: 'one per line: email, name (optional), admin/user (optional)' }]);
     if (!v?.csv) return;
@@ -251,7 +269,7 @@ async function renderAdmin() {
     const payload = rowsIn.map(r => ({ email: r[0].toLowerCase(), full_name: r[1] || null, role: r[2] === 'admin' ? 'admin' : 'user', advisor_type: 'ic', added_by: profile.email }));
     await run(sb.from('allowlist').upsert(payload, { onConflict: 'email' }), `Imported ${payload.length}`) && renderAdmin();
   };
-  app.querySelectorAll('[data-edit-user]').forEach(b => b.onclick = async () => { const u = byEmail(b.dataset.editUser); const v = await modalForm('Edit person', [...F.user, ...accFields], { ...u, company_id: ACC[u.email]?.company_id || '', iata: ACC[u.email]?.iata || '' }); if (v) { const acc = { company_id: v.company_id, iata: v.iata }; delete v.email; delete v.company_id; delete v.iata; if (await run(sb.from('allowlist').update(v).eq('email', u.email), 'Saved')) { if (acc.company_id || acc.iata || ACC[u.email]) await saveAcc(u.email, acc); renderAdmin(); } } });
+  app.querySelectorAll('[data-edit-user]').forEach(b => b.onclick = async () => { const u = byEmail(b.dataset.editUser); const v = await modalForm('Edit person', [...F.user, ...accFields], { ...u, company_id: ACC[u.email]?.company_id || '', iata: ACC[u.email]?.iata || '', codes: advCodeText(CODES, u.email) }); if (v) { const acc = { company_id: v.company_id, iata: v.iata }, ck = advCodeCheck(CODES, u.email, v.codes); if (ck.err) return toast(ck.err, true); delete v.email; delete v.company_id; delete v.iata; delete v.codes; if (await run(sb.from('allowlist').update(v).eq('email', u.email), 'Saved')) { if (acc.company_id || acc.iata || ACC[u.email]) await saveAcc(u.email, acc); await advCodeSave(CODES, u.email, ck.want); renderAdmin(); } } });
   app.querySelectorAll('[data-toggle]').forEach(b => b.onclick = async () => { const u = byEmail(b.dataset.toggle); if (u.email === profile.email) return toast('You can’t deactivate yourself.', true); await run(sb.from('allowlist').update({ is_active: !u.is_active }).eq('email', u.email), u.is_active ? 'Deactivated' : 'Activated') && renderAdmin(); });
   app.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => { const e = b.dataset.remove; if (e === profile.email) return toast('You can’t remove yourself.', true); if (await confirmBox(`Remove ${e} from the access list?`)) await run(sb.from('allowlist').delete().eq('email', e), 'Removed') && renderAdmin(); });
   app.querySelectorAll('[data-approve]').forEach(b => b.onclick = async () => { await run(sb.from('allowlist').insert({ email: b.dataset.approve, full_name: b.dataset.name || null, role: 'user', advisor_type: 'ic', added_by: profile.email }), 'Approved') && renderAdmin(); });
