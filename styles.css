@@ -357,3 +357,9 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .creq .cdl dt:first-of-type,.creq .cdl dd:first-of-type{border-top:0}
 .epage td .cnew{font-size:15px}
 @media (max-width:640px){.cdl{grid-template-columns:1fr}.cdl dd{border-top:0;padding-top:0}}
+
+/* v41: request stage and delete */
+.epage .tools.ctools{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.creq .eact{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.lsel.cstage{font-size:13px;margin-right:6px}
+.lsel.cstage select{padding:5px 10px;font-size:13px;height:32px}
