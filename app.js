@@ -28,7 +28,7 @@ let session = null, profile = null;
 const SITE = location.origin + location.pathname.replace(/[^/]*$/, '');
 
 function renderLogin(msg) {
-  hdrRight.innerHTML = '';
+  hdrRight.innerHTML = ''; BRAND_FOR = null; setBrand('chai-logo.png', 'Chai Travel Advisors');
   app.className = '';
   app.innerHTML = `<div class="login">
     <img src="chai-logo.png" alt="Chai Travel Advisors">
@@ -103,6 +103,16 @@ function renderNotAuthorized() {
 
 async function signOut() { await sb.auth.signOut(); session = null; profile = null; location.hash = '#/'; renderLogin(); }
 
+// Company logo top left: a signed-in person whose company has a logo sees it in place of Chai's.
+const logoUrl = p => `${SUPABASE_URL}/storage/v1/object/public/logos/${p.split('/').map(encodeURIComponent).join('/')}`;
+let BRAND_FOR = null;
+function setBrand(src, alt) { const img = document.querySelector('.brand img'); if (!img) return; if (img.getAttribute('src') !== src) img.setAttribute('src', src); img.alt = alt; img.classList.toggle('co', src !== 'chai-logo.png'); }
+async function loadBrand(force) {
+  if (!profile || (!force && BRAND_FOR === profile.email)) return;
+  BRAND_FOR = profile.email;
+  try { const { data } = await sb.rpc('my_company'); const c = Array.isArray(data) ? data[0] : null; if (c?.logo_path) return setBrand(logoUrl(c.logo_path), c.name); } catch (_) {}
+  setBrand('chai-logo.png', 'Chai Travel Advisors');
+}
 async function loadProfile() {
   const { data } = await sb.from('profiles').select('email,full_name,role,is_active').eq('id', session.user.id).maybeSingle();
   profile = data;
@@ -308,6 +318,7 @@ async function route() {
   if (!profile) await loadProfile();
   if (seq !== routeSeq) return;
   if (!profile || !profile.is_active) return renderNotAuthorized();
+  loadBrand();
   if (typeof clientsInit === 'function') { await clientsInit(); if (seq !== routeSeq) return; }
   const showClients = typeof clientsOn === 'function' && clientsOn();
   const onClients = showClients && location.hash.startsWith('#/client');
