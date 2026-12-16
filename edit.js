@@ -6,18 +6,20 @@ function modalForm(title, fields, values = {}, okLabel = 'Save') {
     const wrap = document.createElement('div'); wrap.className = 'modal-bg';
     const inp = f => {
       const v = values[f.key] ?? f.default ?? '';
+      if (f.type === 'checks') { const on = String(v || '').toLowerCase().split(/[,;\s]+/); return `<span class="checks" data-name="${f.key}">${f.options.map(o => `<label class="chk1"><input type="checkbox" value="${esc(o[0])}" ${on.includes(o[0]) ? 'checked' : ''}><i>${esc(o[1])}</i></label>`).join('')}</span>`; }
       if (f.type === 'select') return `<select name="${f.key}">${f.options.map(o => `<option value="${esc(o[0])}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
       if (f.type === 'textarea') return `<textarea name="${f.key}" rows="${f.rows || 6}">${esc(v)}</textarea>`;
       if (f.type === 'checkbox') return `<input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}>`;
       if (f.type === 'file') return `<input type="file" name="${f.key}" accept="${f.accept || ''}">`;
       return `<input type="${f.type || 'text'}" name="${f.key}" value="${esc(v)}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ''}>`;
     };
-    wrap.innerHTML = `<div class="modal"><h3>${esc(title)}</h3><form>${fields.map(f => `<label class="fld ${f.type === 'checkbox' ? 'chk' : ''}"><span>${esc(f.label)}${f.hint ? ` <small>${esc(f.hint)}</small>` : ''}</span>${inp(f)}</label>`).join('')}
+    wrap.innerHTML = `<div class="modal"><h3>${esc(title)}</h3><form>${fields.map(f => `<${f.type === 'checks' ? 'div' : 'label'} class="fld ${f.type === 'checkbox' ? 'chk' : ''}"><span>${esc(f.label)}${f.hint ? ` <small>${esc(f.hint)}</small>` : ''}</span>${inp(f)}</${f.type === 'checks' ? 'div' : 'label'}>`).join('')}
       <div class="modal-actions"><button type="button" class="btn2" data-x>Cancel</button><button type="submit" class="btn2 primary">${esc(okLabel)}</button></div></form></div>`;
     document.body.appendChild(wrap);
     const form = wrap.querySelector('form');
     // what's in the form right now, so we can tell whether anything was typed
-    const snap = () => fields.map(f => { const el = form.elements[f.key]; return f.type === 'checkbox' ? el.checked : f.type === 'file' ? (el.files[0]?.name || '') : el.value; }).join('\u0001');
+    const checksVal = k => [...form.querySelectorAll(`.checks[data-name="${k}"] input:checked`)].map(i => i.value).join(', ');
+    const snap = () => fields.map(f => { if (f.type === 'checks') return checksVal(f.key); const el = form.elements[f.key]; return f.type === 'checkbox' ? el.checked : f.type === 'file' ? (el.files[0]?.name || '') : el.value; }).join('\u0001');
     const start = snap();
     const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); cancel(); } };
     const close = v => { document.removeEventListener('keydown', onKey); wrap.remove(); resolve(v); };
@@ -28,6 +30,7 @@ function modalForm(title, fields, values = {}, okLabel = 'Save') {
     wrap.querySelector('form').onsubmit = e => {
       e.preventDefault(); const out = {};
       for (const f of fields) {
+        if (f.type === 'checks') { out[f.key] = checksVal(f.key) || null; continue; }
         const el = e.target.elements[f.key];
         if (f.type === 'checkbox') out[f.key] = el.checked;
         else if (f.type === 'file') out[f.key] = el.files[0] || null;
@@ -235,7 +238,7 @@ async function renderAdmin() {
   const coOf = em => COS.find(c => c.id === ACC[em]?.company_id);
   const accFields = [{ key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...COS.map(c => [c.id, c.name])] }, { key: 'iata', label: 'IATA', hint: 'blank = use the company’s' }, { key: 'codes', label: 'Advisor code', hint: 'two-character Sabre agent ID; decides whose clients this person sees. More than one: separate with a comma' },
     { key: 'default_pcc', label: 'PCC for profile links', type: 'select', options: [['', 'None (they choose each time)'], ...PL_PCCS.map(p => [p, p])], hint: 'filled in for them on the Profile link page; needs an advisor code' }, { key: 'agency_profile', label: 'Agency profile for profile links', hint: 'exactly as it reads in Sabre, e.g. AGY2AHK. Blank = the usual one for the PCC' },
-    { key: 'extra_modules', label: 'Extra sections for this person', hint: 'on top of their company’s. Comma-separated: air, land, hr, accounting, clients, profiles, chaiq' }, { key: 'removed_modules', label: 'Sections to hide from this person', hint: 'comma-separated' }];
+    { key: 'extra_modules', label: 'Extra sections for this person', type: 'checks', options: ACC_MODULES, hint: 'on top of their company’s' }, { key: 'removed_modules', label: 'Sections to hide from this person', type: 'checks', options: ACC_MODULES, hint: 'even if their company has them' }];
   const accOf = v => ({ company_id: v.company_id, iata: v.iata, extra_modules: accParseMods(v.extra_modules), removed_modules: accParseMods(v.removed_modules) }), accKeys = ['company_id', 'iata', 'codes', 'default_pcc', 'agency_profile', 'extra_modules', 'removed_modules'];
   const saveAcc = async (em, v) => { const cur = ACC[em] || {}; const { error } = await sb.from('user_access').upsert({ email: em, company_id: v.company_id || null, iata: v.iata || null, extra_modules: v.extra_modules || cur.extra_modules || [], removed_modules: v.removed_modules || cur.removed_modules || [], updated_at: new Date().toISOString() }, { onConflict: 'email' }); if (error) toast('Company not saved: ' + error.message, true); return !error; };
   if (!profile || profile.role !== 'admin') { app.innerHTML = '<p class="empty">Admins only.</p>'; return; }
