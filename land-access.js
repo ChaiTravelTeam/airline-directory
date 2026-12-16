@@ -31,7 +31,7 @@ async function renderAccess(alive = () => true) {
   if (!alive()) return;
   if (e1 || e2 || e3) { app.innerHTML = `<p class="empty">Couldn’t load (${esc((e1 || e2 || e3).message)}).</p>`; return; }
   app.className = 'epage';
-  const codes = codeRows || [], codesOf = email => codes.filter(c => c.email === email), codeText = email => [...new Set(codesOf(email).map(c => c.advisor_code))].join(', ');
+  const codeText = email => advCodeText(codeRows || [], email);
   const accBy = Object.fromEntries(access.map(a => [a.email, a])), coBy = Object.fromEntries(companies.map(c => [c.id, c]));
   const eff = u => { if (u.role === 'admin') return ACC_MODULES.map(m => m[0]); const a = accBy[u.email]; if (!a) return ['air']; const base = (coBy[a.company_id]?.default_modules) || ['air']; return [...new Set([...base, ...a.extra_modules])].filter(m => !a.removed_modules.includes(m)); };
   app.innerHTML = `
@@ -53,22 +53,12 @@ async function renderAccess(alive = () => true) {
     const v = await modalForm('Access for ' + email, [
       { key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...companies.map(c => [c.id, c.name])] },
       { key: 'iata', label: 'IATA', hint: 'leave blank to use the company’s' },
-      { key: 'codes', label: 'Advisor code', hint: 'two-character Sabre agent ID; decides whose clients this person sees. Separate more than one with a comma' },
       { key: 'extra_modules', label: 'Extra sections for this person', hint: 'comma-separated: air, land, hr, accounting, clients' },
       { key: 'removed_modules', label: 'Sections to hide from this person', hint: 'comma-separated' }],
-      { company_id: a.company_id || '', iata: a.iata || '', codes: codeText(email), extra_modules: (a.extra_modules || []).join(', '), removed_modules: (a.removed_modules || []).join(', ') });
+      { company_id: a.company_id || '', iata: a.iata || '', extra_modules: (a.extra_modules || []).join(', '), removed_modules: (a.removed_modules || []).join(', ') });
     if (!v) return;
-    const want = [...new Set(String(v.codes || '').toUpperCase().split(/[,;\s]+/).filter(Boolean))], mine = codesOf(email);
-    const bad = want.filter(c => !/^[A-Z0-9]{2}$/.test(c));
-    if (bad.length) return toast(`Nothing saved: “${bad[0]}” is not a two-character advisor code`, true);
-    const taken = codes.find(c => c.email !== email && want.includes(c.advisor_code));
-    if (taken) return toast(`Nothing saved: advisor code ${taken.advisor_code} already belongs to ${taken.email}. Remove it there first.`, true);
     const { error } = await sb.from('user_access').upsert({ email, company_id: v.company_id || null, iata: v.iata, extra_modules: accParseMods(v.extra_modules), removed_modules: accParseMods(v.removed_modules), updated_at: new Date().toISOString() }, { onConflict: 'email' });
-    if (error) return toast(error.message, true);
-    for (const c of mine.filter(c => !want.includes(c.advisor_code))) { const { error: e } = await sb.from('advisor_codes').delete().eq('pcc', c.pcc).eq('advisor_code', c.advisor_code).eq('email', email); if (e) { toast('Access saved, but the advisor code was not removed: ' + e.message, true); return again(); } }
-    const add = want.filter(c => !mine.some(m => m.advisor_code === c)).map(c => ({ pcc: '*', advisor_code: c, email }));
-    if (add.length) { const { error: e } = await sb.from('advisor_codes').insert(add); if (e) { toast('Access saved, but the advisor code was not: ' + e.message, true); return again(); } }
-    toast('Saved'); again();
+    if (error) return toast(error.message, true); toast('Saved'); again();
   });
   const pq = document.getElementById('pq'); pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); document.querySelectorAll('#plist .erow').forEach(r => r.style.display = w.every(x => r.dataset.h.includes(x)) ? '' : 'none'); };
   document.getElementById('tpl').onclick = () => { const csv = 'Email,Name,Role,Company,IATA\njane@example.com,Jane Doe,user,' + (companies[0]?.name || 'Chai Travel') + ',\n'; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'people-import-template.csv'; a.click(); };
