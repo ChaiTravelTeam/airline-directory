@@ -46,38 +46,51 @@ async function renderProfileLink(alive = () => true) {
       <div class="notice" style="margin:32px 0"><h3 style="margin-top:0">Your advisor code isn’t set up yet</h3><p>Links carry your two-character advisor code so the traveler’s profile comes to you. Ask an admin to add your code, then come back to this page.</p></div>`;
     return;
   }
+  // What an admin has set for this person is fixed here: advisors don't get the full lists to pick from. Admins always do.
+  const lockedFor = code => { const d = defFor(code); return { pcc: !admin && d.default_pcc ? d.default_pcc : '', agy: !admin && d.default_pcc && d.agency_profile ? d.agency_profile : '' }; };
+  const defFor = code => mine.find(m => m.advisor_code === String(code || '').toUpperCase()) || {};
   const codeFld = admin
     ? `<input type="text" id="pl-code" maxlength="2" autocomplete="off" value="${esc(mine[0]?.advisor_code || '')}" style="text-transform:uppercase">`
     : mine.length > 1 ? `<select id="pl-code">${mine.map(m => `<option>${esc(m.advisor_code)}</option>`).join('')}</select>`
       : `<input type="text" id="pl-code" value="${esc(mine[0].advisor_code)}" readonly>`;
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
-  <div class="ahead"><h2>Profile link</h2><span class="src">Set up a traveler profile link</span></div>
-  <section class="s plform">
-    <p class="muted">Fill this in once per traveler. The link carries the PCC and profile associations, so the traveler never sees them and nothing has to be typed later.</p>
+  <div class="ahead"><h2>Profile link</h2><span class="src">A private link for a new traveler to fill in their profile</span></div>
+  <div class="plform">
+  <section class="s"><h3>Your details</h3>
+    <p class="muted">These ride along in the link, so the traveler never sees them and nothing has to be typed later.</p>
     <div class="plgrid">
       <label class="fld"><span>Your first name <small>shown to the traveler</small></span><input type="text" id="pl-name" value="${esc(first)}"></label>
       <label class="fld"><span>Advisor code <small>${admin ? 'two-character agent ID' : 'from your sign-in'}</small></span>${codeFld}</label>
-      <label class="fld"><span>PCC</span><select id="pl-pcc"><option value="">Choose a PCC</option>${PL_PCCS.map(p => `<option>${p}</option>`).join('')}</select></label>
+      <label class="fld"><span>PCC <small id="pl-pcc-hint"></small></span><select id="pl-pcc"><option value="">Choose a PCC</option>${PL_PCCS.map(p => `<option>${p}</option>`).join('')}</select><input type="text" id="pl-pcc-fixed" readonly hidden></label>
       <label class="fld"><span>Agency profile <small id="pl-agy-hint">optional</small></span><select id="pl-agy"></select><input type="text" id="pl-agy-text" hidden></label>
+    </div>
+  </section>
+  <section class="s"><h3>This traveler</h3>
+    <div class="plgrid">
       <label class="fld"><span>Corporate or group profile <small>optional, exactly as it reads in Sabre</small></span><input type="text" id="pl-crp"></label>
       <label class="fld"><span>Type</span><select id="pl-crpt"><option value="crp">Corporate (CRP)</option><option value="grp">Group (GRP)</option></select></label>
       <label class="fld"><span>Traveler’s email <small>optional, for the email button</small></span><input type="email" id="pl-email"></label>
     </div>
-    <p class="muted" style="margin:6px 0 8px">Extended preferences <small>optional, add five to ten minutes; every question in them is optional</small></p>
+    <h4>Extended preferences <small>optional · adds five to ten minutes · every question in them is optional</small></h4>
     <label class="fld chk"><input type="checkbox" id="pl-extl"><span>Ask about interests, hotel and dining preferences, travel style and personal touches</span></label>
     <label class="fld chk"><input type="checkbox" id="pl-extc"><span>Ask about business travel preferences</span></label>
-    <p style="margin-top:16px"><button class="btn2 primary" id="pl-make">Make the link</button></p>
-    <div id="pl-out" hidden>
-      <label class="fld"><span>Send this link to the traveler</span><textarea id="pl-link" readonly rows="3"></textarea></label>
-      <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn2 primary" id="pl-copy">Copy link</button><a class="btn2 clinkbtn" id="pl-mail" href="#">Open an email</a></div>
-    </div>
-  </section>`;
+    <p class="plgo"><button class="btn2 mini primary" id="pl-make">Make the link</button></p>
+  </section>
+  <section class="s plout" id="pl-out" hidden><h3>Link for the traveler</h3>
+    <p class="muted">Send this to the traveler. It needs no sign-in.</p>
+    <label class="fld"><span class="sr">Profile link</span><textarea id="pl-link" readonly rows="3"></textarea></label>
+    <div class="modal-actions" style="justify-content:flex-start"><button type="button" class="btn2 mini primary" id="pl-copy">Copy link</button><a class="btn2 clinkbtn" id="pl-mail" href="#">Open an email</a></div>
+  </section>
+  </div>`;
   const $ = id => document.getElementById(id);
-  const defFor = code => mine.find(m => m.advisor_code === String(code || '').toUpperCase()) || {};
+  const pccNow = () => $('pl-pcc-fixed').hidden ? $('pl-pcc').value : $('pl-pcc-fixed').value;
+  const agyNow = () => $('pl-agy').hidden ? $('pl-agy-text').value : $('pl-agy').value;
   // agency profile choices follow the PCC; the agent's own profile on file is preselected when it fits
   const syncAgy = () => {
-    const pcc = $('pl-pcc').value, list = PL_AGY[pcc], sel = $('pl-agy'), txt = $('pl-agy-text'), own = defFor($('pl-code').value);
+    const pcc = pccNow(), list = PL_AGY[pcc], sel = $('pl-agy'), txt = $('pl-agy-text'), own = defFor($('pl-code').value), lock = lockedFor($('pl-code').value);
     const ownAgy = own.default_pcc === pcc ? (own.agency_profile || '') : '';
+    txt.readOnly = false;
+    if (lock.agy) { sel.hidden = true; txt.hidden = false; txt.value = lock.agy; txt.readOnly = true; $('pl-agy-hint').textContent = 'set by your admin'; return; }
     if (!pcc) { sel.hidden = false; txt.hidden = true; sel.innerHTML = '<option value="">Choose a PCC first</option>'; sel.disabled = true; $('pl-agy-hint').textContent = 'optional'; return; }
     sel.disabled = false;
     if (!list) { sel.hidden = true; txt.hidden = false; txt.value = ownAgy; $('pl-agy-hint').textContent = 'optional, type the exact profile name in Sabre'; return; }
@@ -86,7 +99,12 @@ async function renderProfileLink(alive = () => true) {
     sel.innerHTML = '<option value="">None</option>' + opts.map(a => `<option>${esc(a)}</option>`).join('');
     sel.value = ownAgy || PL_AGY_DEFAULT[pcc] || (list.length === 1 ? list[0] : '');
   };
-  const applyDefaults = () => { const d = defFor($('pl-code').value); if (d.default_pcc && PL_PCCS.includes(d.default_pcc)) $('pl-pcc').value = d.default_pcc; syncAgy(); };
+  const applyDefaults = () => {
+    const d = defFor($('pl-code').value), lock = lockedFor($('pl-code').value);
+    $('pl-pcc').hidden = !!lock.pcc; $('pl-pcc-fixed').hidden = !lock.pcc; $('pl-pcc-fixed').value = lock.pcc; $('pl-pcc-hint').textContent = lock.pcc ? 'set by your admin' : '';
+    if (!lock.pcc) $('pl-pcc').value = d.default_pcc && PL_PCCS.includes(d.default_pcc) ? d.default_pcc : '';
+    syncAgy();
+  };
   $('pl-pcc').onchange = syncAgy;
   $('pl-code').onchange = applyDefaults;
   applyDefaults();
@@ -96,10 +114,10 @@ async function renderProfileLink(alive = () => true) {
   $('pl-make').onclick = () => {
     const code = $('pl-code').value.trim().toUpperCase();
     if (!/^[A-Z0-9]{2}$/.test(code)) { toast('Enter the two-character advisor code', true); $('pl-code').focus(); return; }
-    if (!$('pl-pcc').value) { toast('Choose a PCC', true); $('pl-pcc').focus(); return; }
-    const v = { name: $('pl-name').value, code, pcc: $('pl-pcc').value, agy: PL_AGY[$('pl-pcc').value] ? $('pl-agy').value : $('pl-agy-text').value, crp: $('pl-crp').value, crpType: $('pl-crpt').value, email: $('pl-email').value.trim(), extL: $('pl-extl').checked, extC: $('pl-extc').checked };
+    if (!pccNow()) { toast('Choose a PCC', true); $('pl-pcc').focus(); return; }
+    const v = { name: $('pl-name').value, code, pcc: pccNow(), agy: agyNow(), crp: $('pl-crp').value, crpType: $('pl-crpt').value, email: $('pl-email').value.trim(), extL: $('pl-extl').checked, extC: $('pl-extc').checked };
     const { url, ext } = plBuild(v);
-    $('pl-link').value = url; $('pl-mail').href = plMail(v, url, ext); $('pl-out').hidden = false; $('pl-copy').focus();
+    $('pl-link').value = url; $('pl-mail').href = plMail(v, url, ext); $('pl-out').hidden = false; $('pl-out').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); $('pl-copy').focus();
   };
   $('pl-link').onfocus = () => $('pl-link').select();
   $('pl-copy').onclick = async () => { try { await navigator.clipboard.writeText($('pl-link').value); toast('Link copied'); } catch (_) { $('pl-link').focus(); $('pl-link').select(); toast('Press Ctrl+C or ⌘C to copy', true); } };
