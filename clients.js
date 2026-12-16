@@ -70,7 +70,7 @@ async function renderClients(id, alive = () => true) {
     sb.from('clients').select('id,given_name,surname,preferred_name,email,pcc,advisor_code,intake_status,client_groups(name,kind)').order('surname').order('given_name'),
     sb.from('trip_requests').select('id,client_id,label,status,stage,created_at,expires_at,opened_at,submitted_at,seen_at').order('created_at', { ascending: false }),
     id ? sb.from('clients').select('*,client_groups(name,kind)').eq('id', id).maybeSingle() : { data: null },
-    id ? sb.from('trip_requests').select(REQ_COLS).eq('client_id', id).order('created_at', { ascending: false }) : { data: [] }]);
+    id ? sb.from('trip_requests').select(REQ_COLS + ',trip_profiles(level,content,generated_at,edited_at,runs)').eq('client_id', id).order('created_at', { ascending: false }) : { data: [] }]);
   if (!alive()) return;
   const err = e1 || e2 || one.error || full.error; if (err) throw new Error(err.message);
   const by = {}; for (const r of reqs) (by[r.client_id] = by[r.client_id] || []).push(r);
@@ -172,7 +172,7 @@ function clientDetail(c, reqs) {
     <summary><span class="cttl">${cIsNew(r) ? C_NEW + ' ' : ''}<b>${esc(r.label || 'Leisure trip')}</b></span><span class="ctmeta">${r.status === 'submitted' ? `<span class="ctstage">${esc(cStage(r.stage))}</span>` : ''}<span class="muted">${esc(cStatus(r))}</span></span></summary>
     <div class="ctbody">${r.advisor_note ? `<p class="muted cnote">Your note: ${esc(r.advisor_note)}</p>` : ''}
       <div class="ctact">${r.status === 'submitted' ? `<label class="lsel cstage">Stage <select data-stage="${r.id}">${C_STAGES.map(([k, l]) => `<option value="${k}" ${(r.stage || 'new') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}${r.status === 'sent' && !cExpired(r) ? `<button class="btn2 mini" data-link="${r.id}">Get link</button><button class="btn2 mini" data-cancel="${r.id}">Cancel</button>` : ''}<button class="btn2 mini" data-del="${r.id}">Delete</button></div>
-      ${r.status === 'submitted' && r.answers ? `<details class="ctans" ${i === 0 ? 'open' : ''}><summary>Their answers</summary>${cAnswers(r.answers)}</details>` : ''}</div></details>`;
+      ${r.status === 'submitted' && r.answers ? `<details class="ctans" ${i === 0 && !(r.trip_profiles || []).length ? 'open' : ''}><summary>Their answers</summary>${cAnswers(r.answers)}</details>${tpBox(r)}` : ''}</div></details>`;
   return `<a class="back cback" href="#/clients">← All clients</a>
   <div class="chead"><div><h2>${esc(cName(c))}</h2><p class="src">${[c.client_groups?.name, c.email].filter(Boolean).map(esc).join(' · ')}</p></div>
     <span class="cbtns"><button class="btn2 mini" id="cedit">Edit</button><button class="btn2 mini primary" id="creq">Request a trip</button></span></div>
@@ -216,6 +216,7 @@ function clientWire(c, reqs, again) {
     const { error } = await sb.from('trip_requests').delete().eq('id', r.id);
     if (error) return toast(error.message, true); toast('Deleted'); again();
   });
+  tpWire(c, reqs);
   // opening the client counts as reading the new answers
   const unseen = reqs.filter(cIsNew).map(r => r.id);
   if (unseen.length) sb.from('trip_requests').update({ seen_at: new Date().toISOString() }).in('id', unseen).then(() => {});
@@ -224,4 +225,125 @@ function clientWire(c, reqs, again) {
 function clientsRoute(alive) {
   const m = location.hash.match(/^#\/client\/([0-9a-f\-]{36})/);
   return renderClients(m ? m[1] : null, alive);
+}
+
+/* ---------- trip profile: the client's details and this request, at three levels of detail ----------
+   "Client info" is built here from what is already on the page. "Itinerary ideas" and "Full detail" are written
+   by Claude in the trip-profile function, only when the advisor asks, and saved on the request so they can be
+   reopened, edited, copied or emailed without running again. */
+const TP_LEVELS = [['info', 'Client info'], ['ideas', 'Itinerary ideas'], ['detail', 'Full detail']];
+const TP_ASK = { ideas: ['Write itinerary ideas', 'Two or three ways this trip could go, each with a route and why it suits this client. Takes about half a minute.'],
+  detail: ['Write the full itinerary', 'One recommended trip, day by day, with where to stay, flights and what to check. Takes about a minute.'] };
+const TP_FAIL = { limit: 'This draft has been rewritten as many times as allowed. You can still edit the text.', declined: 'Claude declined to write this one. Check the request for anything unusual and try again.',
+  signed_out: 'Your sign-in has expired. Refresh the page and sign in again.', not_ready: 'This request has no answers yet.', not_found: 'That request is no longer on your list.' };
+const tpBusy = {}, tpOpen = {};                      // drafts being written, and which level each request is showing
+
+// The few Markdown marks the drafts use: "## " headings, "- " bullets (one nested level) and **bold**.
+function tpHtml(md) {
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const out = []; let depth = 0;
+  const to = d => { while (depth < d) { out.push('<ul>'); depth++; } while (depth > d) { out.push('</ul>'); depth--; } };
+  for (const raw of String(md || '').split(/\r?\n/)) {
+    const line = raw.trimEnd(), h = line.match(/^#{1,4}\s+(.*)$/), b = line.match(/^(\s*)[-*]\s+(.*)$/);
+    if (h) { to(0); out.push(`<h5>${inline(h[1])}</h5>`); }
+    else if (b) { to(b[1].length >= 2 ? 2 : 1); out.push(`<li>${inline(b[2])}</li>`); }
+    else if (!line.trim()) to(0);
+    else { to(0); out.push(`<p>${inline(line)}</p>`); }
+  }
+  to(0); return out.join('');
+}
+const tpPlain = md => String(md || '').replace(/^#{1,4}\s+(.*)$/gm, (m, t) => t.toUpperCase()).replace(/\*\*/g, '');
+
+// Level one: everything the agency knows that matters for planning, plus this request, on one page.
+function tpInfo(c, r) {
+  const P = c.preferences || {}, A = r.answers || {}, L = [];
+  const row = (l, v) => { if (v !== undefined && v !== null && v !== '' && v !== false) L.push(`- **${l}:** ${cVal(v)}`); };
+  L.push('## This trip'); row('Trip', r.label);
+  for (const [k, l] of C_ANS) row(l, A[k]);
+  L.push('', '## Client'); row('Name', cName(c)); row('Group', c.client_groups?.name); row('Home airport', c.home_airport); row('Seat', C_SEAT[c.seat_pref] || c.seat_pref); row('Meal', c.meal_pref);
+  row('Passport', c.has_passport ? `On file${c.passport_expiry ? ', expires ' + cDay(c.passport_expiry + 'T12:00:00') : ''}` : 'Not on file'); row('Trusted traveller', c.has_trusted_traveler ? 'Yes' : '');
+  row('Loyalty programmes', (c.loyalty_programs || []).map(l => l.vendor).filter(Boolean).join(', ')); row('Notes', c.notes);
+  for (const [pre, title] of C_GROUPS) { const keys = Object.keys(P).filter(k => k.startsWith(pre + '_') && typeof P[k] === 'string' && P[k].trim()).sort(); if (keys.length) { L.push('', '## ' + title); keys.forEach(k => row(cPrefLabel(k), cCase(P[k]))); } }
+  return L.join('\n');
+}
+
+const tpSaved = (r, lv) => (r.trip_profiles || []).find(p => p.level === lv);
+function tpBox(r) {
+  return `<div class="tprof" data-prof="${r.id}"><div class="tphead"><h4>Trip profile</h4>
+    <div class="tptabs" role="tablist">${TP_LEVELS.map(([k, l]) => `<button type="button" role="tab" data-lv="${k}">${esc(l)}${k !== 'info' && tpSaved(r, k) ? '<i title="Saved draft"></i>' : ''}</button>`).join('')}</div></div>
+    <div class="tpbody"><p class="muted tphint">Choose how much you want: a one-page client summary, a few itinerary ideas, or a full day-by-day draft. The last two are written by Claude only when you ask.</p></div></div>`;
+}
+
+function tpShow(box, c, r, lv, editing) {
+  tpOpen[r.id] = lv;
+  box.querySelectorAll('[data-lv]').forEach(b => { b.classList.toggle('on', b.dataset.lv === lv); b.setAttribute('aria-selected', b.dataset.lv === lv); });
+  const body = box.querySelector('.tpbody'), saved = lv === 'info' ? null : tpSaved(r, lv), key = r.id + lv;
+  const md = lv === 'info' ? tpInfo(c, r) : saved?.content;
+  const tools = extra => `<div class="tptools">${extra}<button class="btn2 mini" data-tp="copy">Copy</button><button class="btn2 mini" data-tp="email">Email to me</button></div>`;
+  if (tpBusy[key]) body.innerHTML = `<p class="tpwait"><span class="tpspin" aria-hidden="true"></span>Claude is writing this now. It takes ${lv === 'detail' ? 'about a minute' : 'about half a minute'}; you can keep working and come back.</p>`;
+  else if (lv !== 'info' && !saved) body.innerHTML = `<div class="tpask"><p>${esc(TP_ASK[lv][1])}</p><button class="btn2 mini primary" data-tp="write">${esc(TP_ASK[lv][0])}</button>
+    <p class="muted tpfine">Claude sees first names, travel preferences and this request. It does not see surnames, contact details, passport or loyalty numbers.</p></div>`;
+  else if (editing) body.innerHTML = `<textarea class="tpedit" rows="18" aria-label="Edit the draft">${esc(md)}</textarea>
+    <div class="tptools"><span class="muted tpfine">Lines starting with ## are headings, lines starting with - are bullets, **two stars** make bold.</span><button class="btn2 mini" data-tp="cancel">Cancel</button><button class="btn2 mini primary" data-tp="save">Save</button></div>`;
+  else body.innerHTML = `${tools(lv === 'info' ? '<span class="muted tpfine">Built from the client’s profile and this request. Nothing is sent to Claude.</span>'
+      : `<span class="muted tpfine">Draft by Claude, ${cDay(saved.generated_at)}${saved.edited_at ? ' · edited ' + cDay(saved.edited_at) : ''}. Check dates, prices and entry rules before sharing.</span><button class="btn2 mini" data-tp="edit">Edit</button><button class="btn2 mini" data-tp="write">Write again</button>`)}
+    <div class="tpdoc">${tpHtml(md)}</div>`;
+  const act = n => body.querySelector(`[data-tp="${n}"]`);
+  if (act('write')) act('write').onclick = async () => {
+    if (saved && !(await confirmBox(saved.edited_at ? 'Write this again? Your edits to the current draft will be replaced.' : 'Write this again? The current draft will be replaced.'))) return;
+    tpWrite(c, r, lv);
+  };
+  if (act('edit')) act('edit').onclick = () => tpShow(box, c, r, lv, true);
+  if (act('cancel')) act('cancel').onclick = () => tpShow(box, c, r, lv);
+  if (act('save')) act('save').onclick = async () => {
+    const text = body.querySelector('.tpedit').value.trim();
+    if (!text) return toast('The draft can’t be empty. Use Cancel to keep the old one.', true);
+    const { error } = await sb.from('trip_profiles').update({ content: text }).eq('request_id', r.id).eq('level', lv);
+    if (error) return toast(error.message, true);
+    saved.content = text; saved.edited_at = new Date().toISOString(); toast('Saved'); tpShow(box, c, r, lv);
+  };
+  if (act('copy')) act('copy').onclick = async () => {
+    try {
+      if (window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([tpHtml(md)], { type: 'text/html' }), 'text/plain': new Blob([tpPlain(md)], { type: 'text/plain' }) })]);
+      else await navigator.clipboard.writeText(tpPlain(md));
+      toast('Copied');
+    } catch (_) { toast('Couldn’t copy from here. Select the text and press Ctrl+C or ⌘C.', true); }
+  };
+  if (act('email')) act('email').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Sending…';
+    const out = await tpCall({ action: 'email', request_id: r.id, level: lv });
+    b.disabled = false; b.textContent = 'Email to me';
+    toast(out.state === 'ok' ? `Sent to ${out.to || 'your email'}` : (TP_FAIL[out.state] || 'Couldn’t send the email just now. Please try again.'), out.state !== 'ok');
+  };
+}
+
+async function tpCall(body) {
+  try {
+    const { data } = await sb.auth.getSession(), token = data?.session?.access_token;
+    if (!token) return { state: 'signed_out' };
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/trip-profile`, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    return await res.json();
+  } catch (_) { return { state: 'unavailable' }; }
+}
+
+// Writing carries on if the advisor looks at another client meanwhile; the result is saved either way.
+function tpWrite(c, r, lv) {
+  const key = r.id + lv, find = () => app.querySelector(`[data-prof="${r.id}"]`);
+  tpBusy[key] = true; if (find()) tpShow(find(), c, r, lv);
+  tpCall({ action: 'generate', request_id: r.id, level: lv }).then(out => {
+    delete tpBusy[key];
+    if (out.state === 'ok' && out.profile) { r.trip_profiles = [...(r.trip_profiles || []).filter(p => p.level !== lv), out.profile]; toast(`${TP_LEVELS.find(x => x[0] === lv)[1]} ready for ${cName(c)}`); }
+    else toast(TP_FAIL[out.state] || 'Claude couldn’t write this just now. Please try again in a minute.', true);
+    const box = find(); if (!box) return;
+    const tab = box.querySelector(`[data-lv="${lv}"]`); if (out.state === 'ok' && !tab.querySelector('i')) tab.insertAdjacentHTML('beforeend', '<i title="Saved draft"></i>');
+    if (tpOpen[r.id] === lv) tpShow(box, c, r, lv);
+  });
+}
+
+function tpWire(c, reqs) {
+  app.querySelectorAll('[data-prof]').forEach(box => {
+    const r = reqs.find(x => x.id === box.dataset.prof); if (!r) return;
+    box.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => tpShow(box, c, r, b.dataset.lv));
+    const lv = tpOpen[r.id] || TP_LEVELS.map(x => x[0]).find(k => tpBusy[r.id + k]); if (lv) tpShow(box, c, r, lv);
+  });
 }
