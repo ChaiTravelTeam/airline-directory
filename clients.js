@@ -20,6 +20,9 @@ const cDay = t => t ? new Date(t).toLocaleDateString(undefined, { month: 'short'
 const cExpired = r => r.status === 'sent' && new Date(r.expires_at) < new Date();
 const cIsNew = r => r.status === 'submitted' && !r.seen_at;
 const C_NEW = '<span class="cnew">New</span>';
+// Where the advisor is with an answered request. The database accepts exactly these values.
+const C_STAGES = [['new', 'New request'], ['planning', 'Planning in progress'], ['proposal_sent', 'Proposal sent'], ['booked', 'Booked'], ['complete', 'Trip complete'], ['closed_no_booking', 'Closed without booking']];
+const cStage = v => (C_STAGES.find(x => x[0] === v) || C_STAGES[0])[1];
 function cStatus(r) {
   if (r.status === 'submitted') return `Answered ${cDay(r.submitted_at)}`;
   if (r.status === 'cancelled') return 'Cancelled';
@@ -41,33 +44,35 @@ const cAnswers = a => { const known = C_ANS.filter(([k]) => a[k] !== undefined &
   return `<dl class="cdl">${[...known, ...extra].map(([k, l]) => `<dt>${esc(l)}</dt><dd>${esc(cVal(a[k]))}</dd>`).join('')}</dl>`; };
 
 /* ---------- data ---------- */
-const REQ_COLS = 'id,client_id,token,label,advisor_note,status,answers,created_at,expires_at,opened_at,submitted_at,seen_at,notified_at';
+const REQ_COLS = 'id,client_id,token,label,advisor_note,status,stage,answers,created_at,expires_at,opened_at,submitted_at,seen_at,notified_at';
 function clientsGate() { if (clientsOn()) return true; app.innerHTML = '<p class="empty">This section isn’t available on your account.</p>'; return false; }
 
 /* ---------- list ---------- */
-let clientsQ = '';
+let clientsQ = '', clientsStage = '';
 async function renderClients(alive = () => true) {
   if (!clientsGate()) return;
   const [{ data: clients, error: e1 }, { data: reqs, error: e2 }] = await Promise.all([
     sb.from('clients').select('id,given_name,surname,preferred_name,email,pcc,advisor_code,intake_status,client_groups(name,kind)').order('surname').order('given_name'),
-    sb.from('trip_requests').select('id,client_id,label,status,created_at,expires_at,opened_at,submitted_at,seen_at').order('created_at', { ascending: false })]);
+    sb.from('trip_requests').select('id,client_id,label,status,stage,created_at,expires_at,opened_at,submitted_at,seen_at').order('created_at', { ascending: false })]);
   if (!alive()) return;
   if (e1 || e2) throw new Error((e1 || e2).message);
   const by = {}; for (const r of reqs) (by[r.client_id] = by[r.client_id] || []).push(r);
   const cBy = Object.fromEntries(clients.map(c => [c.id, c]));
   const fresh = reqs.filter(r => cIsNew(r) && cBy[r.client_id]);
-  const summary = c => { const l = by[c.id] || []; if (!l.length) return '<span class="muted">None yet</span>'; const nw = l.filter(cIsNew).length, wait = l.filter(r => r.status === 'sent' && !cExpired(r)).length, ans = l.filter(r => r.status === 'submitted').length;
-    return [nw ? `${C_NEW} ${nw} to read` : '', wait ? `${wait} awaiting answer` : '', ans - nw > 0 ? `${ans - nw} answered` : ''].filter(Boolean).join(' · ') || '<span class="muted">None open</span>'; };
+  const summary = c => { const l = by[c.id] || []; if (!l.length) return '<span class="muted">None yet</span>'; const nw = l.filter(cIsNew).length, wait = l.filter(r => r.status === 'sent' && !cExpired(r)).length, ans = l.filter(r => r.status === 'submitted');
+    const stages = C_STAGES.map(([k, lab]) => { const n = ans.filter(r => (r.stage || 'new') === k).length; return n ? `${n > 1 ? n + ' × ' : ''}${esc(lab)}` : ''; });
+    return [nw ? `${C_NEW} ${nw} to read` : '', wait ? `${wait} awaiting answer` : '', ...stages].filter(Boolean).join(' · ') || '<span class="muted">None open</span>'; };
   const w = clientsQ.toLowerCase().split(/\s+/).filter(Boolean);
-  const rows = clients.filter(c => { const h = `${c.given_name} ${c.surname} ${c.preferred_name || ''} ${c.email || ''} ${c.client_groups?.name || ''} ${c.advisor_code || ''}`.toLowerCase(); return w.every(x => h.includes(x)); });
+  const rows = clients.filter(c => { const h = `${c.given_name} ${c.surname} ${c.preferred_name || ''} ${c.email || ''} ${c.client_groups?.name || ''} ${c.advisor_code || ''}`.toLowerCase(); return w.every(x => h.includes(x)) && (!clientsStage || (by[c.id] || []).some(r => r.status === 'submitted' && (r.stage || 'new') === clientsStage)); });
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
   <div class="ahead"><h2>Clients</h2><span class="src">${clients.length} ${clients.length === 1 ? 'client' : 'clients'}${isAdmin() ? ' · you see everyone’s as an admin' : ''}</span></div>
   ${fresh.length ? `<section class="s"><h3>New trip requests (${fresh.length})</h3>${fresh.map(r => `<div class="erow"><div class="etext">${C_NEW} <b><a href="#/client/${r.client_id}">${esc(cName(cBy[r.client_id]))}</a></b>${r.label ? ' · ' + esc(r.label) : ''} · <span class="muted">answered ${cDay(r.submitted_at)}</span></div><div class="eact"><a class="btn2 mini clinkbtn" href="#/client/${r.client_id}">Read answers</a></div></div>`).join('')}</section>` : ''}
-  <section class="s"><div class="tools"><input type="search" id="cq" placeholder="Search name, email or group" value="${esc(clientsQ)}"></div>
+  <section class="s"><div class="tools ctools"><input type="search" id="cq" placeholder="Search name, email or group" value="${esc(clientsQ)}"><label class="lsel">Stage <select id="cstagef"><option value="">Any</option>${C_STAGES.map(([k, l]) => `<option value="${k}" ${clientsStage === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
   ${clients.length ? `<div class="wrap"><table><thead><tr><th>Client</th><th>Group</th>${isAdmin() ? '<th>Advisor</th>' : ''}<th>Sabre profile</th><th>Trip requests</th><th></th></tr></thead><tbody>
-  ${rows.map(c => `<tr><td><a href="#/client/${c.id}"><b>${esc(cName(c))}</b></a>${c.email ? `<br><span class="muted">${esc(c.email)}</span>` : ''}</td><td>${esc(c.client_groups?.name || '—')}</td>${isAdmin() ? `<td>${esc(c.advisor_code || '—')}</td>` : ''}<td>${esc(c.intake_status || '—')}</td><td>${summary(c)}</td><td class="eact"><button class="btn2 mini" data-req="${c.id}">Request a trip</button></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No clients match that search.</td></tr>`}
+  ${rows.map(c => `<tr><td><a href="#/client/${c.id}"><b>${esc(cName(c))}</b></a>${c.email ? `<br><span class="muted">${esc(c.email)}</span>` : ''}</td><td>${esc(c.client_groups?.name || '—')}</td>${isAdmin() ? `<td>${esc(c.advisor_code || '—')}</td>` : ''}<td>${esc(c.intake_status || '—')}</td><td>${summary(c)}</td><td class="eact"><button class="btn2 mini" data-req="${c.id}">Request a trip</button></td></tr>`).join('') || `<tr><td colspan="6" class="empty">No clients match.</td></tr>`}
   </tbody></table></div>` : '<p class="empty">No clients yet. A client appears here once their traveller profile form has been received.</p>'}</section>`;
   const cq = document.getElementById('cq'); cq.oninput = e => { clientsQ = e.target.value; const pos = cq.selectionStart; renderClients(alive).then(() => { const n = document.getElementById('cq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  document.getElementById('cstagef').onchange = e => { clientsStage = e.target.value; renderClients(alive); };
   app.querySelectorAll('[data-req]').forEach(b => b.onclick = () => clientRequestTrip(cBy[b.dataset.req], () => renderClients(alive)));
   window.scrollTo(0, 0);
 }
@@ -119,7 +124,7 @@ async function renderClient(id, alive = () => true) {
     ['Loyalty programmes', (c.loyalty_programs || []).map(l => l.vendor).filter(Boolean).join(', ')], ['Notes', c.notes]].filter(b => b[1]);
   const reqRow = r => `<div class="erow creq"><div class="etext">${cIsNew(r) ? C_NEW + ' ' : ''}<b>${esc(r.label || 'Leisure trip')}</b> · <span class="muted">${esc(cStatus(r))}${r.status === 'submitted' ? (r.notified_at ? ' · advisor emailed' : '') : ''}</span>
     ${r.advisor_note ? `<p class="muted cnote">Your note: ${esc(r.advisor_note)}</p>` : ''}${r.status === 'submitted' && r.answers ? cAnswers(r.answers) : ''}</div>
-    <div class="eact">${r.status === 'sent' && !cExpired(r) ? `<button class="btn2 mini" data-link="${r.id}">Get link</button><button class="btn2 mini" data-cancel="${r.id}">Cancel</button>` : ''}</div></div>`;
+    <div class="eact">${r.status === 'submitted' ? `<label class="lsel cstage">Stage <select data-stage="${r.id}">${C_STAGES.map(([k, l]) => `<option value="${k}" ${(r.stage || 'new') === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}${r.status === 'sent' && !cExpired(r) ? `<button class="btn2 mini" data-link="${r.id}">Get link</button><button class="btn2 mini" data-cancel="${r.id}">Cancel</button>` : ''}<button class="btn2 mini" data-del="${r.id}">Delete</button></div></div>`;
   app.innerHTML = `<a class="back" href="#/clients">← All clients</a>
   <div class="ahead"><h2>${esc(cName(c))}</h2><span class="src">${[c.client_groups?.name, c.email, c.intake_status ? 'Sabre profile: ' + c.intake_status : ''].filter(Boolean).map(esc).join(' · ')}</span>
     <span class="cbtns"><button class="btn2 mini" id="cedit">Edit</button><button class="btn2 mini primary" id="creq">Request a trip</button></span></div>
@@ -145,6 +150,17 @@ async function renderClient(id, alive = () => true) {
     if (!(await confirmBox('Cancel this request? The client’s link will stop working.'))) return;
     const { error } = await sb.from('trip_requests').update({ status: 'cancelled' }).eq('id', b.dataset.cancel);
     if (error) return toast(error.message, true); toast('Cancelled'); again();
+  });
+  app.querySelectorAll('[data-stage]').forEach(sel => sel.onchange = async () => {
+    const r = rBy[sel.dataset.stage], { error } = await sb.from('trip_requests').update({ stage: sel.value }).eq('id', r.id);
+    if (error) { sel.value = r.stage || 'new'; return toast(error.message, true); }
+    r.stage = sel.value; toast(`Stage: ${cStage(sel.value)}`);
+  });
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const r = rBy[b.dataset.del];
+    if (!(await confirmBox(r.status === 'submitted' ? 'Delete this request and the client’s answers? This can’t be undone.' : 'Delete this request? The client’s link will stop working. This can’t be undone.'))) return;
+    const { error } = await sb.from('trip_requests').delete().eq('id', r.id);
+    if (error) return toast(error.message, true); toast('Deleted'); again();
   });
   // opening the page counts as reading the new answers
   const unseen = reqs.filter(cIsNew).map(r => r.id);
