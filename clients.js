@@ -229,12 +229,12 @@ function clientsRoute(alive) {
 
 /* ---------- trip profile: the client's details and this request, at three levels of detail ----------
    "Client info" is built here from what is already on the page. "Itinerary ideas" and "Full detail" are written
-   by Claude in the trip-profile function, only when the advisor asks, and saved on the request so they can be
+   by an AI assistant in the trip-profile function, only when the advisor asks, and saved on the request so they can be
    reopened, edited, copied or emailed without running again. */
 const TP_LEVELS = [['info', 'Client info'], ['ideas', 'Itinerary ideas'], ['detail', 'Full detail']];
 const TP_ASK = { ideas: ['Write itinerary ideas', 'Two or three ways this trip could go, each with a route and why it suits this client. Takes about half a minute.'],
   detail: ['Write the full itinerary', 'One recommended trip, day by day, with where to stay, flights and what to check. Takes about a minute.'] };
-const TP_FAIL = { limit: 'This draft has been rewritten as many times as allowed. You can still edit the text.', declined: 'Claude declined to write this one. Check the request for anything unusual and try again.',
+const TP_FAIL = { limit: 'This draft has been rewritten as many times as allowed. You can still edit the text.', declined: 'The AI assistant declined to write this one. Check the request for anything unusual and try again.',
   signed_out: 'Your sign-in has expired. Refresh the page and sign in again.', not_ready: 'This request has no answers yet.', not_found: 'That request is no longer on your list.' };
 const tpBusy = {}, tpOpen = {};                      // drafts being written, and which level each request is showing
 
@@ -271,7 +271,7 @@ const tpSaved = (r, lv) => (r.trip_profiles || []).find(p => p.level === lv);
 function tpBox(r) {
   return `<div class="tprof" data-prof="${r.id}"><div class="tphead"><h4>Trip profile</h4>
     <div class="tptabs" role="tablist">${TP_LEVELS.map(([k, l]) => `<button type="button" role="tab" data-lv="${k}">${esc(l)}${k !== 'info' && tpSaved(r, k) ? '<i title="Saved draft"></i>' : ''}</button>`).join('')}</div></div>
-    <div class="tpbody"><p class="muted tphint">Choose how much you want: a one-page client summary, a few itinerary ideas, or a full day-by-day draft. The last two are written by Claude only when you ask.</p></div></div>`;
+    <div class="tpbody"><p class="muted tphint">Choose how much you want: a one-page client summary, a few itinerary ideas, or a full day-by-day draft. The last two are written by an AI assistant only when you ask.</p></div></div>`;
 }
 
 function tpShow(box, c, r, lv, editing) {
@@ -280,13 +280,13 @@ function tpShow(box, c, r, lv, editing) {
   const body = box.querySelector('.tpbody'), saved = lv === 'info' ? null : tpSaved(r, lv), key = r.id + lv;
   const md = lv === 'info' ? tpInfo(c, r) : saved?.content;
   const tools = extra => `<div class="tptools">${extra}<button class="btn2 mini" data-tp="copy">Copy</button><button class="btn2 mini" data-tp="email">Email to me</button></div>`;
-  if (tpBusy[key]) body.innerHTML = `<p class="tpwait"><span class="tpspin" aria-hidden="true"></span>Claude is writing this now. It takes ${lv === 'detail' ? 'about a minute' : 'about half a minute'}; you can keep working and come back.</p>`;
+  if (tpBusy[key]) body.innerHTML = `<p class="tpwait"><span class="tpspin" aria-hidden="true"></span>An AI assistant is writing this now. It takes ${lv === 'detail' ? 'about a minute' : 'about half a minute'}; you can keep working and come back.</p>`;
   else if (lv !== 'info' && !saved) body.innerHTML = `<div class="tpask"><p>${esc(TP_ASK[lv][1])}</p><button class="btn2 mini primary" data-tp="write">${esc(TP_ASK[lv][0])}</button>
-    <p class="muted tpfine">Claude sees first names, travel preferences and this request. It does not see surnames, contact details, passport or loyalty numbers.</p></div>`;
+    <p class="muted tpfine">The AI assistant sees first names, travel preferences and this request. It does not see surnames, contact details, passport or loyalty numbers.</p></div>`;
   else if (editing) body.innerHTML = `<textarea class="tpedit" rows="18" aria-label="Edit the draft">${esc(md)}</textarea>
     <div class="tptools"><span class="muted tpfine">Lines starting with ## are headings, lines starting with - are bullets, **two stars** make bold.</span><button class="btn2 mini" data-tp="cancel">Cancel</button><button class="btn2 mini primary" data-tp="save">Save</button></div>`;
-  else body.innerHTML = `${tools(lv === 'info' ? '<span class="muted tpfine">Built from the client’s profile and this request. Nothing is sent to Claude.</span>'
-      : `<span class="muted tpfine">Draft by Claude, ${cDay(saved.generated_at)}${saved.edited_at ? ' · edited ' + cDay(saved.edited_at) : ''}. Check dates, prices and entry rules before sharing.</span><button class="btn2 mini" data-tp="edit">Edit</button><button class="btn2 mini" data-tp="write">Write again</button>`)}
+  else body.innerHTML = `${tools(lv === 'info' ? '<span class="muted tpfine">Built from the client’s profile and this request. Nothing is sent to an AI assistant.</span>'
+      : `<span class="muted tpfine">Draft by an AI assistant, ${cDay(saved.generated_at)}${saved.edited_at ? ' · edited ' + cDay(saved.edited_at) : ''}. Check dates, prices and entry rules before sharing.</span><button class="btn2 mini" data-tp="edit">Edit</button><button class="btn2 mini" data-tp="write">Write again</button>`)}
     <div class="tpdoc">${tpHtml(md)}</div>`;
   const act = n => body.querySelector(`[data-tp="${n}"]`);
   if (act('write')) act('write').onclick = async () => {
@@ -333,7 +333,7 @@ function tpWrite(c, r, lv) {
   tpCall({ action: 'generate', request_id: r.id, level: lv }).then(out => {
     delete tpBusy[key];
     if (out.state === 'ok' && out.profile) { r.trip_profiles = [...(r.trip_profiles || []).filter(p => p.level !== lv), out.profile]; toast(`${TP_LEVELS.find(x => x[0] === lv)[1]} ready for ${cName(c)}`); }
-    else toast(TP_FAIL[out.state] || 'Claude couldn’t write this just now. Please try again in a minute.', true);
+    else toast(TP_FAIL[out.state] || 'The AI assistant couldn’t write this just now. Please try again in a minute.', true);
     const box = find(); if (!box) return;
     const tab = box.querySelector(`[data-lv="${lv}"]`); if (out.state === 'ok' && !tab.querySelector('i')) tab.insertAdjacentHTML('beforeend', '<i title="Saved draft"></i>');
     if (tpOpen[r.id] === lv) tpShow(box, c, r, lv);
