@@ -1,6 +1,6 @@
 /* Chai Travel Advisors · Companies, sections people see, Excel import · admins only
    Shown on the Admin page (renderAdmin in edit.js) since v44; #/partners-access now forwards there. Uses modalForm/toast from edit.js. */
-const ACC_MODULES = [['air', 'Air'], ['land', 'Land'], ['hr', 'HR'], ['accounting', 'Accounting'], ['clients', 'Clients']];
+const ACC_MODULES = [['air', 'Air'], ['land', 'Land'], ['hr', 'HR'], ['accounting', 'Accounting'], ['clients', 'Clients'], ['profiles', 'Profile link'], ['chaiq', 'ChaiQ']];
 const accMods = a => (a || []).map(m => (ACC_MODULES.find(x => x[0] === m) || [m, m])[1]).join(', ') || '—';
 const accParseMods = s => String(s || '').toLowerCase().split(/[,;\s]+/).filter(m => ACC_MODULES.some(x => x[0] === m));
 function accLoadXlsx() {
@@ -29,7 +29,7 @@ const accCompaniesHtml = (companies, access) => `<section class="s"><h3>Companie
   ${companies.map(c => `<div class="erow"><div class="etext"><b>${esc(c.name)}</b>${c.iata ? ' · IATA ' + esc(c.iata) : ' · <span class="muted">no IATA</span>'} · sees ${esc(accMods(c.default_modules))} · ${access.filter(a => a.company_id === c.id).length} people</div><div class="eact"><button class="mini" data-co="${c.id}">Edit</button></div></div>`).join('')}</section>`;
 function accWire({ companies, access, allow, again }) {
   const accBy = Object.fromEntries(access.map(a => [a.email, a])), coBy = Object.fromEntries(companies.map(c => [c.id, c]));
-  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', hint: 'comma-separated: air, land, hr, accounting, clients' }, { key: 'notes', label: 'Notes' }];
+  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', hint: 'comma-separated: air, land, hr, accounting, clients, profiles, chaiq' }, { key: 'notes', label: 'Notes' }];
   const coSave = async (v, id) => { if (!v || !v.name) return; const row = { name: v.name, iata: v.iata, notes: v.notes, default_modules: accParseMods(v.default_modules).length ? accParseMods(v.default_modules) : ['air'] }; const { error } = id ? await sb.from('companies').update(row).eq('id', id) : await sb.from('companies').insert(row); if (error) return toast(error.message, true); toast('Saved'); again(); };
   document.getElementById('co-add').onclick = async () => coSave(await modalForm('Add company', coFields, { default_modules: 'air' }));
   document.querySelectorAll('[data-co]').forEach(b => b.onclick = async () => { const c = coBy[b.dataset.co]; coSave(await modalForm('Edit company', coFields, { ...c, default_modules: c.default_modules.join(', ') }), c.id); });
