@@ -128,7 +128,7 @@ async function renderProfileLink(alive = () => true) {
    person in as their agent code without a PIN. Test site only for now, and admins only. The token rides in the part of
    the address after #, which browsers never send to a server; ChaiQ reads it once and removes it. */
 const CHAIQ_TEST_URL = 'https://chaiq.chaitravel.com/test/';
-const chaiqTestOn = () => isAdmin();
+const chaiqTestOn = () => toolOn('chaiq');
 async function openChaiQTest(ev) {
   if (ev) ev.preventDefault();
   const win = window.open('', '_blank');            // opened before the wait so the browser doesn't block it
