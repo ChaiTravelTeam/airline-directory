@@ -26,11 +26,24 @@ function accRows(grid) {           // grid: array of arrays; first row with an e
 const accEff = (u, a, co) => { if (u.role === 'admin') return ACC_MODULES.map(m => m[0]); if (!a) return ['air']; const base = (co && co.default_modules) || ['air']; return [...new Set([...base, ...(a.extra_modules || [])])].filter(m => !(a.removed_modules || []).includes(m)); };
 const accCompaniesHtml = (companies, access) => `<section class="s"><h3>Companies <button class="mini" id="co-add">+ Add company</button></h3>
   <p class="muted" style="font-size:14px">A company sets which sections its people see by default. A person can be given more (or less) than their company in Edit person. People with no company see Air only. Land is still hidden from non-admins until partners are published.</p>
-  ${companies.map(c => `<div class="erow"><div class="etext"><b>${esc(c.name)}</b>${c.iata ? ' · IATA ' + esc(c.iata) : ' · <span class="muted">no IATA</span>'} · sees ${esc(accMods(c.default_modules))} · <a href="#" data-show-co="${c.id}">${access.filter(a => a.company_id === c.id).length} people</a></div><div class="eact"><button class="mini" data-co="${c.id}">Edit</button></div></div>`).join('')}</section>`;
+  ${companies.map(c => `<div class="erow"><div class="etext">${c.logo_path ? `<img class="colog" src="${logoUrl(c.logo_path)}" alt="">` : ''}<b>${esc(c.name)}</b>${c.iata ? ' · IATA ' + esc(c.iata) : ' · <span class="muted">no IATA</span>'} · sees ${esc(accMods(c.default_modules))} · <a href="#" data-show-co="${c.id}">${access.filter(a => a.company_id === c.id).length} people</a></div><div class="eact"><button class="mini" data-co="${c.id}">Edit</button></div></div>`).join('')}</section>`;
 function accWire({ companies, access, allow, again }) {
   const accBy = Object.fromEntries(access.map(a => [a.email, a])), coBy = Object.fromEntries(companies.map(c => [c.id, c]));
-  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', type: 'checks', options: ACC_MODULES, hint: 'none ticked = Air only' }, { key: 'notes', label: 'Notes' }];
-  const coSave = async (v, id) => { if (!v || !v.name) return; const row = { name: v.name, iata: v.iata, notes: v.notes, default_modules: accParseMods(v.default_modules).length ? accParseMods(v.default_modules) : ['air'] }; const { error } = id ? await sb.from('companies').update(row).eq('id', id) : await sb.from('companies').insert(row); if (error) return toast(error.message, true); toast('Saved'); again(); };
+  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', type: 'checks', options: ACC_MODULES, hint: 'none ticked = Air only' }, { key: 'logo', label: 'Logo', type: 'file', accept: 'image/png,image/jpeg,image/svg+xml,image/webp', hint: 'shown top left for this company’s people instead of the Chai logo. PNG or SVG with a clear background works best, under 1 MB' }, { key: 'logo_clear', label: 'Remove the logo (back to the Chai logo)', type: 'checkbox' }, { key: 'notes', label: 'Notes' }];
+  const coSave = async (v, id) => {
+    if (!v || !v.name) return;
+    const row = { name: v.name, iata: v.iata, notes: v.notes, default_modules: accParseMods(v.default_modules).length ? accParseMods(v.default_modules) : ['air'] };
+    if (v.logo) {
+      if (v.logo.size > 1048576) return toast('Logo not saved: the file is over 1 MB', true);
+      const path = `company/${Date.now()}-${v.logo.name.replace(/[^A-Za-z0-9._-]+/g, '_')}`;
+      const { error } = await sb.storage.from('logos').upload(path, v.logo, { contentType: v.logo.type || 'image/png' });
+      if (error) return toast('Logo not saved: ' + error.message, true);
+      row.logo_path = path;
+    } else if (v.logo_clear) row.logo_path = null;
+    const { error } = id ? await sb.from('companies').update(row).eq('id', id) : await sb.from('companies').insert(row);
+    if (error) return toast(error.message, true);
+    toast('Saved'); if (typeof loadBrand === 'function') loadBrand(true); again();
+  };
   document.getElementById('co-add').onclick = async () => coSave(await modalForm('Add company', coFields, { default_modules: 'air' }));
   document.querySelectorAll('[data-co]').forEach(b => b.onclick = async () => { const c = coBy[b.dataset.co]; coSave(await modalForm('Edit company', coFields, { ...c, default_modules: c.default_modules.join(', ') }), c.id); });
   document.getElementById('tpl').onclick = () => { const csv = 'Email,Name,Role,Company,IATA\njane@example.com,Jane Doe,user,' + (companies[0]?.name || 'Chai Travel') + ',\n'; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'people-import-template.csv'; a.click(); };
