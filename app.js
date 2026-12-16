@@ -308,16 +308,19 @@ async function route() {
   if (!profile) await loadProfile();
   if (seq !== routeSeq) return;
   if (!profile || !profile.is_active) return renderNotAuthorized();
+  if (typeof clientsInit === 'function') { await clientsInit(); if (seq !== routeSeq) return; }
+  const showClients = typeof clientsOn === 'function' && clientsOn();
+  const onClients = showClients && location.hash.startsWith('#/client');
   const onAccess = location.hash.startsWith('#/partners-access');
   const onAdmin = location.hash.startsWith('#/admin') || onAccess;
   const onLand = location.hash.startsWith('#/partner') && !onAccess;
-  hdrRight.innerHTML = `<a href="#/" class="${(onAdmin || onLand) ? '' : 'on'}">Airlines</a>${profile.role === 'admin' ? `<a href="#/partners" class="${onLand ? 'on' : ''}">Partners</a>` : ''}${profile.role === 'admin' ? `<a href="#/admin" class="${onAdmin ? 'on' : ''}">Admin</a>` : ''}<span class="who">${esc(profile.full_name || profile.email)}${profile.role === 'admin' ? ' · admin' : ''}</span><span class="avatar" aria-hidden="true">${esc(initials(profile.full_name || profile.email))}</span><button id="out">Sign out</button>`;
+  hdrRight.innerHTML = `<a href="#/" class="${(onAdmin || onLand || onClients) ? '' : 'on'}">Airlines</a>${profile.role === 'admin' ? `<a href="#/partners" class="${onLand ? 'on' : ''}">Partners</a>` : ''}${showClients ? `<a href="#/clients" class="${onClients ? 'on' : ''}">Clients</a>` : ''}${profile.role === 'admin' ? `<a href="#/admin" class="${onAdmin ? 'on' : ''}">Admin</a>` : ''}<span class="who">${esc(profile.full_name || profile.email)}${profile.role === 'admin' ? ' · admin' : ''}</span><span class="avatar" aria-hidden="true">${esc(initials(profile.full_name || profile.email))}</span><button id="out">Sign out</button>`;
   document.getElementById('out').onclick = signOut;
   const m = location.hash.match(/^#\/airline\/([a-z0-9\-]+)(\/edit)?/);
-  app.className = (onAdmin || (m && m[2])) ? 'epage' : '';
+  app.className = (onAdmin || onClients || (m && m[2])) ? 'epage' : '';
   try {
     const land = ((onLand || onAccess) && typeof landRoute === 'function') ? landRoute(() => seq === routeSeq) : null;
-    const work = land ? land : location.hash.startsWith('#/admin') ? renderAdmin() : m ? renderAirline(m[1], () => seq === routeSeq, !!m[2] && profile.role === 'admin') : renderIndex(() => seq === routeSeq);
+    const work = land ? land : onClients ? clientsRoute(() => seq === routeSeq) : location.hash.startsWith('#/admin') ? renderAdmin() : m ? renderAirline(m[1], () => seq === routeSeq, !!m[2] && profile.role === 'admin') : renderIndex(() => seq === routeSeq);
     await Promise.race([work, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000))]);
   } catch (e) {
     if (seq !== routeSeq) return;

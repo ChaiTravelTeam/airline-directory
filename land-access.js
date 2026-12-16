@@ -1,6 +1,6 @@
 /* Chai Travel Advisors · People & access (companies, IATA buckets, Excel import) · v30 · admins only
    Route: #/partners-access  (handled by landRoute). Uses modalForm/toast from edit.js. */
-const ACC_MODULES = [['air', 'Air'], ['land', 'Land'], ['hr', 'HR'], ['accounting', 'Accounting']];
+const ACC_MODULES = [['air', 'Air'], ['land', 'Land'], ['hr', 'HR'], ['accounting', 'Accounting'], ['clients', 'Clients']];
 const accMods = a => (a || []).map(m => (ACC_MODULES.find(x => x[0] === m) || [m, m])[1]).join(', ') || '—';
 const accParseMods = s => String(s || '').toLowerCase().split(/[,;\s]+/).filter(m => ACC_MODULES.some(x => x[0] === m));
 function accLoadXlsx() {
@@ -42,7 +42,7 @@ async function renderAccess(alive = () => true) {
     <div class="tools"><input type="search" id="pq" placeholder="Filter people…"></div>
     <div id="plist">${allow.map(u => { const a = accBy[u.email]; return `<div class="erow" data-h="${esc((u.email + ' ' + (u.full_name || '') + ' ' + (coBy[a?.company_id]?.name || '')).toLowerCase())}"><div class="etext"><b>${esc(u.full_name || u.email)}</b>${u.full_name ? ' · ' + esc(u.email) : ''}${u.role === 'admin' ? ' · admin' : ''}${u.is_active ? '' : ' · <span class="muted">inactive</span>'}<br><span class="muted">${esc(coBy[a?.company_id]?.name || 'No company')}${a?.iata ? ' · IATA ' + esc(a.iata) : ''} · sees ${esc(accMods(eff(u)))}</span></div><div class="eact"><button class="btn2 mini" data-u="${esc(u.email)}">Access</button></div></div>`; }).join('')}</div></section>`;
   const again = () => renderAccess();
-  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', hint: 'comma-separated: air, land, hr, accounting' }, { key: 'notes', label: 'Notes' }];
+  const coFields = [{ key: 'name', label: 'Company name' }, { key: 'iata', label: 'IATA number' }, { key: 'default_modules', label: 'Sections this company sees', hint: 'comma-separated: air, land, hr, accounting, clients' }, { key: 'notes', label: 'Notes' }];
   const coSave = async (v, id) => { if (!v || !v.name) return; const row = { name: v.name, iata: v.iata, notes: v.notes, default_modules: accParseMods(v.default_modules).length ? accParseMods(v.default_modules) : ['air'] }; const { error } = id ? await sb.from('companies').update(row).eq('id', id) : await sb.from('companies').insert(row); if (error) return toast(error.message, true); toast('Saved'); again(); };
   document.getElementById('co-add').onclick = async () => coSave(await modalForm('Add company', coFields, { default_modules: 'air' }));
   app.querySelectorAll('[data-co]').forEach(b => b.onclick = async () => { const c = coBy[b.dataset.co]; coSave(await modalForm('Edit company', coFields, { ...c, default_modules: c.default_modules.join(', ') }), c.id); });
@@ -51,7 +51,7 @@ async function renderAccess(alive = () => true) {
     const v = await modalForm('Access for ' + email, [
       { key: 'company_id', label: 'Company', type: 'select', options: [['', 'No company (Air only)'], ...companies.map(c => [c.id, c.name])] },
       { key: 'iata', label: 'IATA', hint: 'leave blank to use the company’s' },
-      { key: 'extra_modules', label: 'Extra sections for this person', hint: 'comma-separated: air, land, hr, accounting' },
+      { key: 'extra_modules', label: 'Extra sections for this person', hint: 'comma-separated: air, land, hr, accounting, clients' },
       { key: 'removed_modules', label: 'Sections to hide from this person', hint: 'comma-separated' }],
       { company_id: a.company_id || '', iata: a.iata || '', extra_modules: (a.extra_modules || []).join(', '), removed_modules: (a.removed_modules || []).join(', ') });
     if (!v) return;

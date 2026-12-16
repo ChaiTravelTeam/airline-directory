@@ -340,3 +340,20 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .lpref:disabled{opacity:.6;cursor:default}
 .lsel.lchk{cursor:pointer}
 .lsel.lchk input{width:16px;height:16px;margin:0;accent-color:var(--navy)}
+
+/* ---------- clients and trip requests (clients.js) · v38 ---------- */
+.cnew{font-family:var(--serif);font-style:italic;font-size:17px;line-height:1;color:var(--navy);margin-right:2px}
+.epage .ahead .cbtns{margin-left:auto;display:flex;gap:4px}
+.btn2.clinkbtn{display:inline-flex;align-items:center;text-decoration:none}
+.btn2.mini.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.cdl{display:grid;grid-template-columns:minmax(140px,220px) 1fr;gap:0 18px;margin:10px 0 0;font-size:14px}
+.cdl dt{color:var(--ink2);padding:7px 0;border-top:1px solid var(--hair)}
+.cdl dd{margin:0;padding:7px 0;border-top:1px solid var(--hair);white-space:pre-wrap;overflow-wrap:anywhere}
+.ch4{margin:22px 0 0;font-family:var(--serif);font-weight:500;font-size:18px}
+.ch4 small{font-family:var(--sans);font-weight:400;font-size:12px;color:var(--muted)}
+.creq{padding:14px 0}
+.creq .cnote{margin:6px 0 0;font-size:13px}
+.creq .cdl{margin-top:12px;padding:4px 16px 8px;background:var(--band);border:1px solid var(--hair);border-radius:var(--r-s)}
+.creq .cdl dt:first-of-type,.creq .cdl dd:first-of-type{border-top:0}
+.epage td .cnew{font-size:15px}
+@media (max-width:640px){.cdl{grid-template-columns:1fr}.cdl dd{border-top:0;padding-top:0}}
