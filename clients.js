@@ -2,7 +2,7 @@
    An advisor sees only their own clients; the database enforces that, this file only decides what to draw. */
 
 // Where the client's form lives. Change this one line if the form moves to its own address.
-const TRIP_FORM_BASE = new URL('trips/', location.origin + location.pathname).href;
+const TRIP_FORM_BASE = 'https://trips.chaitravel.com/';
 const tripLink = r => `${TRIP_FORM_BASE}?t=${r.token}`;
 
 let MYMODS = null, MYMODS_FOR = null;
