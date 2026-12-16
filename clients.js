@@ -31,7 +31,7 @@ function cStatus(r) {
 const C_GROUPS = [['sty', 'Travel style'], ['int', 'Interests'], ['htl', 'Hotels'], ['din', 'Dining'], ['biz', 'Flights and ground'], ['per', 'Personal']];
 const C_SEAT = { A: 'Aisle', W: 'Window' };
 const cPrefLabel = k => k.replace(/^[a-z]+_/, '').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
-const C_ANS = [['adults', 'Adults'], ['children', 'Children'], ['ages', 'Ages and others'], ['when', 'When'], ['flex', 'Date flexibility'], ['departure', 'Starting from'], ['destination', 'Destination'], ['inspire', 'Open to ideas'],
+const C_ANS = [['story', 'In their own words'], ['adults', 'Adults'], ['children', 'Children'], ['ages', 'Ages and others'], ['when', 'When'], ['flex', 'Date flexibility'], ['departure', 'Starting from'], ['destination', 'Destination'], ['inspire', 'Open to ideas'],
   ['budget', 'Budget'], ['budget_basis', 'Budget is'], ['budget_air', 'Includes flights'], ['purpose', 'Trip is for'], ['pace', 'Pace'], ['stops', 'Stops'], ['lodging', 'Likes to stay in'],
   ['must', 'Must do or see'], ['avoid', 'Would rather avoid'], ['occasion', 'Celebrating'], ['cabin', 'Cabin'], ['points', 'Use points or miles'], ['diet', 'Dietary needs'], ['mobility', 'Mobility or access'],
   ['passport', 'Passports valid 6 months'], ['changes', 'Different from profile this trip'], ['else', 'Anything else']];
