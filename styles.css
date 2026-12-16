@@ -365,8 +365,17 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .lsel.cstage select{padding:5px 10px;font-size:13px;height:32px}
 
 /* profile link builder */
-.plform{max-width:760px}
-.plgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;margin-top:14px}
-.plform .fld textarea{font-size:12px;word-break:break-all}
-.plform input[readonly]{background:var(--band)}
+.plform{max-width:860px}
+.plform section.s>h3{margin:0 0 6px;font-family:var(--serif);font-weight:400;font-size:22px}
+.plform section.s>p.muted{margin:0 0 16px;font-size:14px}
+.plform h4{margin:18px 0 10px;padding-top:16px;border-top:1px solid var(--hair);font-size:14px;font-weight:600}
+.plform h4 small{font-weight:400;color:var(--muted);margin-left:6px}
+.plgrid{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px}
+.plform .fld select,.plform .fld input[type=text],.plform .fld input[type=email]{height:44px}
+.plform input[readonly]{background:var(--band);color:var(--ink2);border-color:var(--hair)}
+.plform .plgo{margin:20px 0 0}
+.plform .btn2.mini.primary{height:42px;padding:0 22px;font-size:14px;margin-left:0}
+.plform .plout{background:var(--band)}
+.plform .plout textarea{font-size:13px;word-break:break-all;background:var(--bg)}
+.plform .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (max-width:640px){.plgrid{grid-template-columns:1fr}}
