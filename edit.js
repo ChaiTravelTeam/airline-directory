@@ -204,7 +204,7 @@ async function askNotify(r, title) {
 const closeReport = id => sb.from('reports').update({ resolved_at: new Date().toISOString(), resolved_by: session.user.id }).eq('id', id);
 
 /* ---------- admin page ---------- */
-let adminQ = '', closedLimit = 50, closedOpen = false;
+let adminQ = '', adminCo = '', closedLimit = 50, closedOpen = false;
 // advisor codes (advisor_codes table): which Sabre agent ID belongs to which person; decides whose clients they see
 const advCodeText = (codes, email) => [...new Set(codes.filter(c => c.email === email).map(c => c.advisor_code))].join(', ');
 function advCodeCheck(codes, email, text) {
@@ -266,7 +266,9 @@ async function renderAdmin() {
   };
   const offList = (profs || []).filter(p => !p.is_active && !(list || []).some(l => l.email === p.email));
   const unmatched = offList.filter(p => !p.denied_at), denied = offList.filter(p => p.denied_at);
-  const rows = (list || []).filter(u => !adminQ || (u.email + ' ' + (u.full_name || '') + ' ' + advCodeText(CODES, u.email)).toLowerCase().includes(adminQ.toLowerCase()));
+  // company filter: '' = everyone, '-' = no company
+  const inCo = u => !adminCo || (adminCo === '-' ? !coOf(u.email) : ACC[u.email]?.company_id === adminCo);
+  const rows = (list || []).filter(inCo).filter(u => !adminQ || (u.email + ' ' + (u.full_name || '') + ' ' + advCodeText(CODES, u.email)).toLowerCase().includes(adminQ.toLowerCase()));
   const seen = e => { const p = (profs || []).find(x => x.email === e); return p?.last_seen_at ? new Date(p.last_seen_at).toLocaleDateString() : '<span class="empty">never</span>'; };
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
   <div class="ahead"><h2>Admin</h2><span class="src">${(list || []).length} on the access list · ${(list || []).filter(u => u.role === 'admin').length} admins</span></div>
@@ -276,10 +278,12 @@ async function renderAdmin() {
   ${closed?.length ? `<details class="closed" ${closedOpen ? 'open' : ''}><summary>Recently closed (${closed.length}${moreClosed ? '+' : ''})</summary>${closed.map(r => `<div class="erow"><div class="etext">${repHead(r)} · <span class="muted">closed ${new Date(r.resolved_at).toLocaleDateString()}${r.reported_by ? (r.notified_at ? ` · requester emailed ${new Date(r.notified_at).toLocaleDateString()}` : ' · requester not emailed') : ''}</span><br>${esc(r.suggestion?.summary || r.message.slice(0, 220))}</div><div class="eact">${r.reported_by && !r.notified_at ? `<button class="mini dark" data-notify="${r.id}">Email requester</button>` : ''}<button class="mini" data-reopen="${r.id}">Reopen</button></div></div>`).join('')}${moreClosed ? '<p><button class="mini" data-more-closed>Show 50 more</button></p>' : ''}</details>` : ''}
   ${accCompaniesHtml(COS, ACC0 || [])}
   <section class="s"><h3>Access list <button class="mini" data-add-user>+ Add person</button> <button class="mini" data-import>Import CSV</button> <button class="mini" id="imp">Import from Excel</button> <button class="mini" id="tpl">Download template</button><input type="file" id="impf" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden></h3>
-  <div class="tools"><input type="search" id="aq" placeholder="Search name or email" value="${esc(adminQ)}"></div>
+  <div class="tools"><input type="search" id="aq" placeholder="Search name or email" value="${esc(adminQ)}"><select id="aco" class="aco" aria-label="Company"><option value="">All companies (${(list || []).length})</option>${COS.map(c => `<option value="${c.id}" ${adminCo === c.id ? 'selected' : ''}>${esc(c.name)} (${(list || []).filter(u => ACC[u.email]?.company_id === c.id).length})</option>`).join('')}<option value="-" ${adminCo === '-' ? 'selected' : ''}>No company (${(list || []).filter(u => !coOf(u.email)).length})</option></select>${adminCo || adminQ ? `<span class="muted" style="font-size:13px">Showing ${rows.length}</span>` : ''}</div>
   <div class="wrap"><table><thead><tr><th>Person</th><th>Role</th><th>Code</th><th>Company</th><th>Sees</th><th>Active</th><th></th></tr></thead><tbody>
   ${rows.map(u => `<tr><td style="overflow-wrap:anywhere">${u.full_name ? `<b>${esc(u.full_name)}</b><br>` : ''}<span class="muted">${esc(u.email)}</span></td><td>${esc(u.role)}<br><span class="muted">${esc(u.advisor_type || '')}</span></td><td>${esc(advCodeText(CODES, u.email))}</td><td>${esc(coOf(u.email)?.name || '—')}${(ACC[u.email]?.iata || coOf(u.email)?.iata) ? '<br><span class="muted">' + esc(ACC[u.email]?.iata || coOf(u.email)?.iata) + '</span>' : ''}</td><td>${esc(accMods(accEff(u, ACC[u.email], coOf(u.email))))}</td><td>${u.is_active ? 'yes' : '<span class="exp">no</span>'}<br><span class="muted">${seen(u.email)}</span></td><td class="eact" style="white-space:nowrap"><button class="mini" data-edit-user="${esc(u.email)}">Edit</button><button class="mini" data-toggle="${esc(u.email)}">${u.is_active ? 'Deactivate' : 'Activate'}</button><button class="mini" data-remove="${esc(u.email)}">Remove</button></td></tr>`).join('')}
   </tbody></table></div></section>`;
+  document.getElementById('aco').onchange = e => { adminCo = e.target.value; renderAdmin(); };
+  app.querySelectorAll('[data-show-co]').forEach(a => a.onclick = ev => { ev.preventDefault(); adminCo = a.dataset.showCo; renderAdmin().then(() => document.getElementById('aq')?.closest('section')?.scrollIntoView({ behavior: 'smooth' })); });
   const aq = document.getElementById('aq'); aq.oninput = e => { adminQ = e.target.value; const pos = aq.selectionStart; renderAdmin().then(() => { const n = document.getElementById('aq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
   const byEmail = e => (list || []).find(u => u.email === e);
   accWire({ companies: COS, access: ACC0 || [], allow: list || [], again: () => renderAdmin() });
