@@ -1,4 +1,4 @@
-/* Chai Travel Advisors · Partner directory editor · v29 (admins only; uses modalForm/toast from edit.js) */
+/* Chai Travel Advisors · Partner directory editor · v37 (admins only; uses modalForm/toast from edit.js) */
 const LF = {
   partner: () => [
     { key: 'name', label: 'Name' },
@@ -30,6 +30,17 @@ const LF = {
 const lslug = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 async function lrun(p, okMsg) { const { error } = await p; if (error) { toast(error.message, true); return false; } if (okMsg) toast(okMsg); LISTINGS = null; return true; }
 
+/* v37: one-click Preferred switch, shown to admins on the partner page and at the top of the edit page */
+const landPrefSwitch = p => `<button type="button" class="lpref${p.is_preferred ? ' on' : ''}" role="switch" aria-checked="${p.is_preferred ? 'true' : 'false'}" data-pref title="${p.is_preferred ? 'Preferred partner. Click to turn off.' : 'Not preferred. Click to mark as a Chai preferred partner.'}"><i aria-hidden="true"></i>Preferred</button>`;
+function landBindPref(p, again) {
+  app.querySelectorAll('[data-pref]').forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const on = !p.is_preferred;
+    if (await lrun(sb.from('partners').update({ is_preferred: on, updated_at: new Date().toISOString(), updated_by: session.user.id }).eq('id', p.id), on ? `${p.name} is now Preferred` : `${p.name} is no longer Preferred`)) again();
+    else b.disabled = false;
+  });
+}
+
 async function landAddPartner(category) {
   const v = await modalForm('Add partner', LF.partner(), { category: category || 'hotel' });
   if (!v || !v.name) return;
@@ -56,7 +67,7 @@ async function renderPartnerEdit(slug, alive = () => true) {
   const fact = (l, v) => v ? `<b>${l}:</b> ${esc(v).replace(/\n/g, ' · ')}<br>` : '';
   app.innerHTML = `
   <a class="back" href="#/partner/${esc(p.slug)}">← Back to ${esc(p.name)}</a>
-  <div class="ahead"><h2>Edit ${esc(p.name)}</h2></div>
+  <div class="ahead"><div class="row1"><h2>Edit ${esc(p.name)}</h2>${landPrefSwitch(p)}</div></div>
   <section class="s"><h3>Details <button class="btn2 mini" data-act="edit-partner">Edit details</button></h3>
     <div class="erow"><div class="etext">${fact('Category', (landCat(p.category) || {}).name)}${fact('Commission', p.commission)}${fact('Reservations', p.reservations)}${fact('GDS rate code', p.rate_codes)}${fact('Agency account', p.agency_account)}${fact('Website', p.website_domain)}${fact('Logo URL', p.logo_url)}<b>Preferred:</b> ${p.is_preferred ? 'yes' : 'no'} · <b>Archived:</b> ${p.is_archived ? 'yes' : 'no'} · <b>Needs review:</b> ${p.needs_review ? 'yes — ' + esc(p.review_notes || '') : 'no'}</div></div></section>
   <section class="s"><h3>Contacts <button class="btn2 mini" data-act="add-contact">Add contact</button></h3>
@@ -68,6 +79,7 @@ async function renderPartnerEdit(slug, alive = () => true) {
     ${listings.map(l => row(`<b>${esc(l.display_name)}</b> · ${esc((landCat(l.category) || {}).name || l.category)}${l.subcategory ? ' · ' + esc(l.subcategory) : ''}${l.website_domain ? ' · ' + esc(l.website_domain) : ''}`, l.id, 'listing')).join('') || '<p class="empty">None — this partner will not appear on any index.</p>'}</section>
   <section class="s"><button class="btn2" data-act="del-partner" style="color:#7A2E2E">Delete this partner</button></section>`;
   const again = () => renderPartnerEdit(p.slug);
+  landBindPref(p, again);
   const tbl = { contact: ['partner_contacts', contacts, LF.contact], section: ['partner_sections', sections, LF.section], listing: ['partner_listings', listings, LF.listing()] };
   app.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
     const [op, kind] = b.dataset.act.split('-'), id = b.dataset.id;

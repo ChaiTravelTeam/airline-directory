@@ -322,3 +322,14 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .lrib a:hover{color:var(--ink);text-decoration:none}
 .lrib a.on{color:var(--ink);border-bottom-color:var(--navy)}
 @media (max-width:720px){.lrib{position:static}.lrib .wrap-in{gap:20px}}
+/* v37: Preferred on/off switch (admins) and "Preferred only" filter */
+.lpref{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 6px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink2);font:inherit;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+.lpref i{position:relative;width:30px;height:18px;border-radius:999px;background:var(--line);flex:none}
+.lpref i::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--bg);transition:transform .15s}
+.lpref.on{background:var(--navy-soft);border-color:var(--navy-soft);color:var(--navy)}
+.lpref.on i{background:var(--navy)}
+.lpref.on i::after{transform:translateX(12px)}
+.lpref:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
+.lpref:disabled{opacity:.6;cursor:default}
+.lsel.lchk{cursor:pointer}
+.lsel.lchk input{width:16px;height:16px;margin:0;accent-color:var(--navy)}
