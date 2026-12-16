@@ -34,8 +34,9 @@ function landLogo(p, cls = '') {
 }
 const landCat = k => LAND_CATS.find(c => c.key === k);
 let LISTINGS = null, landQ = '', landSub = '', landPref = false;
+const LAND_PREF_MARK = '<span class="lmark">Preferred</span>';
 /* v37: admins get a one-click Preferred switch (land-edit.js); everyone else sees the badge */
-const landPrefMark = p => (isAdmin() && typeof landPrefSwitch === 'function') ? landPrefSwitch(p) : (p.is_preferred ? '<span class="chip vf">Preferred</span>' : '');
+const landPrefMark = p => (isAdmin() && typeof landPrefSwitch === 'function') ? landPrefSwitch(p) : (p.is_preferred ? LAND_PREF_MARK : '');
 
 /* v36: secondary ribbon under the header on every Partners page — one link per partner type */
 function landRibbon(active) {
@@ -117,8 +118,8 @@ async function renderPartnersHome(alive = () => true) {
 function landTile(l) {
   const p = l.partners, alias = l.display_name && l.display_name.toLowerCase() !== p.name.toLowerCase();
   const comm = (p.commission || '').split('\n')[0].replace(/\*/g, '').slice(0, 28);
-  return `<a class="tile ltile" href="#/partner/${esc(p.slug)}" title="${esc(p.name)}">
-    <span class="top">${landLogo({ name: l.display_name || p.name, website_domain: l.website_domain || p.website_domain, logo_url: l.logo_url || p.logo_url })}<span class="lchips">${p.is_preferred ? '<span class="chip vf">Preferred</span>' : ''}${p.needs_review && isAdmin() ? '<span class="chip warn">Review</span>' : ''}</span></span>
+  return `<a class="tile ltile${p.is_preferred ? ' pref' : ''}" href="#/partner/${esc(p.slug)}" title="${esc(p.name)}">
+    <span class="top">${landLogo({ name: l.display_name || p.name, website_domain: l.website_domain || p.website_domain, logo_url: l.logo_url || p.logo_url })}<span class="lchips">${p.is_preferred ? LAND_PREF_MARK : ''}${p.needs_review && isAdmin() ? '<span class="chip warn">Review</span>' : ''}</span></span>
     <span class="txt"><span class="nm">${esc(l.display_name || p.name)}</span><span class="lsub">${alias ? esc(p.name) : (comm ? 'Commission ' + esc(comm) : '&nbsp;')}</span></span></a>`;
 }
 
