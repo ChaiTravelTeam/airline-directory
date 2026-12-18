@@ -19,10 +19,17 @@ function homeTiles() {
 }
 
 const HOME_PANELS = [
+  { id: 'tasks', title: 'My tasks', on: () => typeof clientsOn === 'function' && clientsOn(), load: homeTasks },
   { id: 'requests', title: 'New trip requests', on: () => typeof clientsOn === 'function' && clientsOn(), load: homeRequests },
   { id: 'travel', title: 'Upcoming travel', on: () => isAdmin(), load: async () =>
     `<p class="hsoon">Coming from ChaiQ: your clients’ trips departing in the next few weeks, read from Trams.</p>` },
 ];
+
+// Open tasks, soonest first. Ticking one here saves it and reloads just this panel.
+async function homeTasks() {
+  const tasks = await tkMineLoad();
+  return { html: `${tkMineHtml(tasks, 6)}<p class="hfoot"><a href="#/clients/board">Pipeline board</a></p>`, wire: (body, reload) => tkWire(body, tasks, reload) };
+}
 
 async function homeRequests() {
   const { data, error } = await sb.from('trip_requests')
@@ -52,10 +59,14 @@ async function renderHome(alive = () => true) {
   </div>`;
   const cq = document.getElementById('home-chaiq'); if (cq) cq.onclick = openChaiQTest;
   window.scrollTo(0, 0);
-  await Promise.all(panels.map(async p => {
-    let html;
-    try { html = await p.load(); } catch (e) { html = `<p class="muted hnone">Couldn’t load this just now (${esc(e.message || e)}).</p>`; }
+  // load() returns the panel's HTML, or { html, wire } when the panel has controls of its own.
+  const fill = async p => {
+    let out;
+    try { out = await p.load(); } catch (e) { out = `<p class="muted hnone">Couldn’t load this just now (${esc(e.message || e)}).</p>`; }
     if (!alive()) return;
-    const body = app.querySelector(`[data-panel="${p.id}"] .hbody`); if (body) body.innerHTML = html;
-  }));
+    const body = app.querySelector(`[data-panel="${p.id}"] .hbody`); if (!body) return;
+    body.innerHTML = typeof out === 'string' ? out : out.html;
+    if (out.wire) out.wire(body, () => fill(p));
+  };
+  await Promise.all(panels.map(fill));
 }
