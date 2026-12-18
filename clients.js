@@ -517,13 +517,14 @@ function tlShow(box, c, list) {
     return `<li class="tli tl-${a.kind}"><i class="tldot" aria-hidden="true"></i><div class="tlbody">
       <div class="tltop"><span class="tlkind">${esc(TL_KINDS[a.kind] || a.kind)}</span><span class="muted">${esc(tlWhen(a.occurred_at))}${who(a) ? ' · ' + esc(who(a)) : ''}</span>${mine(a) ? `<button class="tldel" data-tldel="${a.id}" title="Delete this entry" aria-label="Delete this entry">×</button>` : ''}</div>
       <div class="tltitle">${esc(a.title)}</div>${a.body ? `<p class="tltext">${esc(a.body)}</p>` : ''}${link ? `<a class="tlopen" href="${esc(link)}" target="_blank" rel="noopener">Open in Outlook</a>` : ''}</div></li>`; };
-  box.innerHTML = `<div class="tlhead"><h3>Activity</h3><span class="tlfilt" role="group" aria-label="Show">${TL_FILTERS.map(([k, l]) => `<button class="tlf${tlFilter === k ? ' on' : ''}" data-tlf="${k}">${esc(l)}</button>`).join('')}</span></div>
+  box.innerHTML = `<div class="tlhead"><h3>Activity</h3><button class="tlmail" id="tlmail" type="button">Email logging</button><span class="tlfilt" role="group" aria-label="Show">${TL_FILTERS.map(([k, l]) => `<button class="tlf${tlFilter === k ? ' on' : ''}" data-tlf="${k}">${esc(l)}</button>`).join('')}</span></div>
     <form class="tladd" id="tladd"><select name="kind" aria-label="Type"><option value="note">Note</option><option value="call">Call</option></select>
       <input type="datetime-local" name="at" aria-label="When" value="${tlLocal(new Date())}" max="${tlLocal(new Date(Date.now() + 864e5))}">
       <textarea name="text" rows="2" maxlength="4000" placeholder="What was said or agreed" aria-label="Note or call summary"></textarea>
       <button class="btn2 mini primary" type="submit">Add to timeline</button></form>
     ${shown.length ? `<ol class="tlist">${shown.map(item).join('')}</ol>` : `<p class="muted tlnone">${list.length ? 'Nothing of this kind yet.' : 'Nothing yet. Trip requests and stage changes appear here by themselves, and you can add a call or a note above.'}</p>`}`;
   box.querySelectorAll('[data-tlf]').forEach(b => b.onclick = () => { tlFilter = b.dataset.tlf; tlShow(box, c, list); });
+  box.querySelector('#tlmail').onclick = () => tlEmailBox(c);
   const form = box.querySelector('#tladd');
   form.onsubmit = async e => {
     e.preventDefault();
@@ -541,4 +542,42 @@ function tlShow(box, c, list) {
     const { error } = await sb.from('client_activity').delete().eq('id', b.dataset.tldel);
     if (error) return toast(error.message, true); toast('Deleted'); tlLoad(c);
   });
+}
+
+/* ---------- email logging: each advisor chooses whether their Outlook emails with clients are listed ----------
+   Switching on gives the advisor a private key for their own Power Automate flow. The flow sends only the sender,
+   recipients, subject, Outlook's short preview and a link; the message itself stays in Outlook. */
+const tlMailUrl = () => SUPABASE_URL + '/functions/v1/client-email-log';   // app.js loads after this file
+async function tlEmailBox(c) {
+  const me = String(session.user.email || '').toLowerCase();
+  const { data: row, error } = await sb.from('email_logging').select('email,enabled,enabled_at,last_logged_at,logged_count').eq('email', me).maybeSingle();
+  if (error) return toast(error.message, true);
+  const wrap = document.createElement('div'); wrap.className = 'modal-bg'; document.body.appendChild(wrap);
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  const close = () => { document.removeEventListener('keydown', onKey); wrap.remove(); };
+  document.addEventListener('keydown', onKey);
+  const paint = (on, key) => {
+    wrap.innerHTML = `<div class="modal tlmodal" role="dialog" aria-label="Email logging"><h3>Email logging</h3>
+      <p class="muted">When this is on, emails between you and your clients are listed on each client’s timeline. Only the subject, the first line or two, and a link back to Outlook are saved. The message itself stays in Outlook, and emails with anyone who isn’t one of your clients are ignored. It is your choice, and you can turn it off at any time.</p>
+      ${on ? `<p class="tlstate on">On for ${esc(me)}${on.logged_count ? ` · ${on.logged_count} ${on.logged_count === 1 ? 'email' : 'emails'} listed, last ${esc(cDay(on.last_logged_at))}` : key ? '' : ' · nothing received yet'}</p>` : '<p class="tlstate">Off</p>'}
+      ${key ? `<label class="fld"><span>Your private key <small>shown once, copy it now</small></span><input type="text" id="tlkey" readonly value="${esc(key)}"></label>
+        <label class="fld"><span>Address for the flow</span><input type="text" id="tlurl" readonly value="${esc(tlMailUrl())}"></label>
+        <p class="muted">Paste both into your Outlook flow as the setup guide shows. Until the flow is running, nothing is logged.</p>` : ''}
+      <div class="modal-actions"><button type="button" class="btn2" data-x>${key ? 'Done' : 'Close'}</button>${on ? `<button type="button" class="btn2" data-off>Turn off</button>${key ? '<button type="button" class="btn2 primary" data-copy>Copy key</button>' : '<button type="button" class="btn2" data-on>New key</button>'}` : '<button type="button" class="btn2 primary" data-on>Turn on</button>'}</div></div>`;
+    wrap.querySelector('[data-x]').onclick = close;
+    wrap.querySelectorAll('input[readonly]').forEach(i => i.onfocus = () => i.select());
+    const b = n => wrap.querySelector(`[data-${n}]`);
+    if (b('copy')) b('copy').onclick = async () => { try { await navigator.clipboard.writeText(key); toast('Key copied'); } catch (_) { const i = wrap.querySelector('#tlkey'); i.focus(); i.select(); toast('Press Ctrl+C or ⌘C to copy', true); } };
+    if (b('on')) b('on').onclick = async () => {
+      if (on && !(await confirmBox('Make a new key? The key in your flow stops working until you paste in the new one.'))) return;
+      const { data, error } = await sb.rpc('email_logging_enable'); if (error) return toast(error.message, true);
+      paint({ ...(on || {}), enabled: true }, data);
+    };
+    if (b('off')) b('off').onclick = async () => {
+      if (!(await confirmBox('Turn email logging off? New emails stop being listed. Emails already on timelines stay.'))) return;
+      const { error } = await sb.rpc('email_logging_disable'); if (error) return toast(error.message, true);
+      toast('Email logging is off'); paint(null);
+    };
+  };
+  paint(row && row.enabled ? row : null);
 }
