@@ -66,13 +66,15 @@ function clientsFilter() {
 async function renderClients(id, alive = () => true) {
   if (!clientsGate()) return;
   const old = app.querySelector('.clrows'); if (old) clientsScroll = old.scrollTop;
-  const [{ data: clients, error: e1 }, { data: reqs, error: e2 }, one, full] = await Promise.all([
+  const [{ data: clients, error: e1 }, { data: reqs, error: e2 }, one, full, tk] = await Promise.all([
     sb.from('clients').select('id,given_name,surname,preferred_name,email,pcc,advisor_code,intake_status,client_groups(name,kind)').order('surname').order('given_name'),
     sb.from('trip_requests').select('id,client_id,label,status,stage,created_at,expires_at,opened_at,submitted_at,seen_at').order('created_at', { ascending: false }),
     id ? sb.from('clients').select('*,client_groups(name,kind)').eq('id', id).maybeSingle() : { data: null },
-    id ? sb.from('trip_requests').select(REQ_COLS + ',trip_profiles(level,content,generated_at,edited_at,runs)').eq('client_id', id).order('created_at', { ascending: false }) : { data: [] }]);
+    id ? sb.from('trip_requests').select(REQ_COLS + ',trip_profiles(level,content,generated_at,edited_at,runs)').eq('client_id', id).order('created_at', { ascending: false }) : { data: [] },
+    id ? sb.from('client_tasks').select(TASK_COLS).eq('client_id', id).order('due_on', { ascending: true, nullsFirst: false }) : tkMineLoad().then(data => ({ data }), error => ({ error }))]);
   if (!alive()) return;
-  const err = e1 || e2 || one.error || full.error; if (err) throw new Error(err.message);
+  const err = e1 || e2 || one.error || full.error || tk.error; if (err) throw new Error(err.message);
+  const tasks = tk.data || [];
   const by = {}; for (const r of reqs) (by[r.client_id] = by[r.client_id] || []).push(r);
   const cBy = Object.fromEntries(clients.map(c => [c.id, c]));
   const again = () => renderClients(id, alive);
@@ -83,26 +85,27 @@ async function renderClients(id, alive = () => true) {
   app.innerHTML = `<div class="cpanes${id ? ' has-sel' : ''}">
   <aside class="clist">
     <div class="clhead"><h2>Clients</h2><button class="btn2 mini primary" id="cadd">Add client</button></div>
+    ${cViews('list')}
     <input type="search" id="cq" placeholder="Search name, email or group" value="${esc(clientsQ)}" aria-label="Search clients">
     <label class="lsel clstage">Stage <select id="cstagef"><option value="">Any</option>${C_STAGES.map(([k, l]) => `<option value="${k}" ${clientsStage === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
     <nav class="clrows" aria-label="Clients">${clients.map(row).join('')}<p class="muted clempty" id="clnone" hidden>No clients match.</p>
       ${clients.length ? '' : '<p class="muted clempty">No clients yet. A client appears here once their traveller profile form has been received.</p>'}</nav>
     <p class="clcount">${clients.length} ${clients.length === 1 ? 'client' : 'clients'}${isAdmin() ? ' · you see everyone’s as an admin' : ''}</p>
   </aside>
-  <div class="cmain">${id ? clientDetail(one.data, full.data) : clientsWelcome(reqs.filter(r => cIsNew(r) && cBy[r.client_id]), cBy, clients.length)}</div></div>`;
+  <div class="cmain">${id ? clientDetail(one.data, full.data, tasks) : clientsWelcome(tasks, reqs.filter(r => cIsNew(r) && cBy[r.client_id]), cBy, clients.length)}</div></div>`;
   const rows = app.querySelector('.clrows'); rows.scrollTop = clientsScroll;
   const on = rows.querySelector('.clrow.on'); if (on && (on.offsetTop < rows.scrollTop || on.offsetTop + on.offsetHeight > rows.scrollTop + rows.clientHeight)) rows.scrollTop = on.offsetTop - 60;
   clientsFilter();
   document.getElementById('cq').oninput = e => { clientsQ = e.target.value; clientsFilter(); };
   document.getElementById('cstagef').onchange = e => { clientsStage = e.target.value; clientsFilter(); };
   document.getElementById('cadd').onclick = () => clientAdd(clients);
-  if (id && one.data) clientWire(one.data, full.data, again);
+  if (id && one.data) clientWire(one.data, full.data, again, tasks); else if (!id) tkWire(app.querySelector('.cmain'), tasks, again);
   window.scrollTo(0, 0);
 }
 
 // Right-hand pane before anyone is chosen: what is waiting to be read.
-function clientsWelcome(fresh, cBy, total) {
-  return `<div class="cwelcome">${fresh.length ? `<section class="s"><h3>New trip requests (${fresh.length})</h3>${fresh.map(r => `<div class="erow"><div class="etext">${C_NEW} <b><a href="#/client/${r.client_id}">${esc(cName(cBy[r.client_id]))}</a></b>${r.label ? ' · ' + esc(r.label) : ''} · <span class="muted">answered ${cDay(r.submitted_at)}</span></div><div class="eact"><a class="btn2 mini clinkbtn" href="#/client/${r.client_id}">Read answers</a></div></div>`).join('')}</section>` : ''}
+function clientsWelcome(tasks, fresh, cBy, total) {
+  return `<div class="cwelcome"><section class="s ctasks"><div class="tkhead"><h3>My tasks</h3></div>${tkMineHtml(tasks, 12)}</section>${fresh.length ? `<section class="s"><h3>New trip requests (${fresh.length})</h3>${fresh.map(r => `<div class="erow"><div class="etext">${C_NEW} <b><a href="#/client/${r.client_id}">${esc(cName(cBy[r.client_id]))}</a></b>${r.label ? ' · ' + esc(r.label) : ''} · <span class="muted">answered ${cDay(r.submitted_at)}</span></div><div class="eact"><a class="btn2 mini clinkbtn" href="#/client/${r.client_id}">Read answers</a></div></div>`).join('')}</section>` : ''}
     <p class="muted cpick">${total ? 'Choose a client from the list to see their details and trips.' : 'Use “Add client” to start your list.'}</p></div>`;
 }
 
@@ -160,7 +163,7 @@ function clientLinkBox(c, r) {
 }
 
 /* ---------- one client (right-hand pane) ---------- */
-function clientDetail(c, reqs) {
+function clientDetail(c, reqs, tasks = []) {
   if (!c) return '<a class="back cback" href="#/clients">← All clients</a><p class="empty">That client isn’t on your list.</p>';
   const P = c.preferences || {}, D = P.req_defaults || null;
   const groups = C_GROUPS.map(([pre, title]) => [title, Object.keys(P).filter(k => k.startsWith(pre + '_') && typeof P[k] === 'string' && P[k].trim())]).filter(g => g[1].length);
@@ -183,10 +186,13 @@ function clientDetail(c, reqs) {
       ${D ? `<h4 class="ch4">From their trip requests${D.as_of ? ` <small>as of ${esc(D.as_of)}</small>` : ''}</h4><dl class="cdl">${Object.keys(D).filter(k => k !== 'as_of').map(k => `<dt>${esc((C_ANS.find(x => x[0] === k) || [k, cPrefLabel(k)])[1])}</dt><dd>${esc(cVal(D[k]))}</dd>`).join('')}</dl>` : ''}
       ${groups.map(([title, keys]) => `<h4 class="ch4">${esc(title)}</h4><dl class="cdl">${keys.map(k => `<dt>${esc(cPrefLabel(k))}</dt><dd>${esc(P[k])}</dd>`).join('')}</dl>`).join('')}</details>`
       : '<p class="muted cnoprefs">No travel-style preferences yet. Their first trip request will start to fill this in.</p>'}</section>
+  ${tkSection(tasks, reqs)}
   <div class="ctrips"><h3>Trips</h3>${reqs.length ? reqs.map(trip).join('') : '<p class="muted">Nothing sent yet. Use “Request a trip” to create a private link for this client.</p>'}</div>`;
 }
 
-function clientWire(c, reqs, again) {
+function clientWire(c, reqs, again, tasks = []) {
+  tkWire(app.querySelector('.cmain'), tasks, again, reqs);
+  document.getElementById('tkadd').onclick = () => tkAdd(c, reqs, again);
   document.getElementById('creq').onclick = () => clientRequestTrip(c, again);
   document.getElementById('cedit').onclick = async () => {
     const v = await modalForm(`Edit · ${cName(c)}`, [
@@ -223,6 +229,7 @@ function clientWire(c, reqs, again) {
 }
 
 function clientsRoute(alive) {
+  if (location.hash.startsWith('#/clients/board')) return renderBoard(alive);
   const m = location.hash.match(/^#\/client\/([0-9a-f\-]{36})/);
   return renderClients(m ? m[1] : null, alive);
 }
@@ -346,4 +353,137 @@ function tpWire(c, reqs) {
     box.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => tpShow(box, c, r, b.dataset.lv));
     const lv = tpOpen[r.id] || TP_LEVELS.map(x => x[0]).find(k => tpBusy[r.id + k]); if (lv) tpShow(box, c, r, lv);
   });
+}
+
+/* ---------- tasks (tk): things to do for a client, by hand or created by a stage move ----------
+   The database creates the automatic follow-ups (table stage_followups says which stage creates what) and
+   decides who can see a task: the same people who can see the client. */
+const TASK_COLS = 'id,client_id,request_id,title,due_on,advisor_email,source,done_at,created_at';
+const cViews = on => `<div class="cviews" role="tablist" aria-label="View"><a role="tab" class="${on === 'list' ? 'on' : ''}" href="#/clients">List</a><a role="tab" class="${on === 'board' ? 'on' : ''}" href="#/clients/board">Board</a></div>`;
+const tkToday = () => new Date().toLocaleDateString('en-CA');
+const tkShort = d => new Date(d + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const tkDays = d => Math.round((new Date(d + 'T12:00:00') - new Date(tkToday() + 'T12:00:00')) / 864e5);
+function tkDue(t) {
+  if (t.done_at) return `<span class="tkdue">Done ${cDay(t.done_at)}</span>`;
+  if (!t.due_on) return '<span class="tkdue">No date</span>';
+  const n = tkDays(t.due_on);
+  return n < 0 ? `<span class="tkdue late">Overdue · ${tkShort(t.due_on)}</span>` : n === 0 ? '<span class="tkdue today">Today</span>' : n === 1 ? '<span class="tkdue">Tomorrow</span>' : `<span class="tkdue">${tkShort(t.due_on)}</span>`;
+}
+// ctx is ready-made HTML: which client or trip the task is for.
+function tkRow(t, ctx = '') {
+  return `<div class="tkrow${t.done_at ? ' done' : ''}" data-task="${t.id}"><input type="checkbox" ${t.done_at ? 'checked' : ''} aria-label="Done: ${esc(t.title)}">
+    <span class="tktext"><button type="button" class="tktitle" data-tkedit title="Change the wording or date">${esc(t.title)}</button>${ctx ? `<span class="tkctx">${ctx}</span>` : ''}</span>${tkDue(t)}<button type="button" class="tkdel" data-tkdel aria-label="Delete task" title="Delete">×</button></div>`;
+}
+const tkFields = reqs => [{ key: 'title', label: 'What needs doing' }, { key: 'due_on', label: 'Due', type: 'date' },
+  ...(reqs && reqs.length ? [{ key: 'request_id', label: 'For trip', type: 'select', options: [['', 'No particular trip'], ...reqs.map(r => [r.id, r.label || `Leisure trip, ${cDay(r.created_at)}`])] }] : [])];
+async function tkAdd(c, reqs, again) {
+  const v = await modalForm(`Add task · ${cName(c)}`, tkFields(reqs), { due_on: tkToday(), request_id: '' }, 'Add task');
+  if (!v) return;
+  if (!v.title) return toast('Say what needs doing.', true);
+  const { error } = await sb.from('client_tasks').insert({ client_id: c.id, request_id: v.request_id || null, title: v.title.slice(0, 200), due_on: v.due_on });
+  if (error) return toast(error.message, true); toast('Task added'); again();
+}
+function tkWire(root, tasks, again) {
+  if (!root) return;
+  const by = Object.fromEntries(tasks.map(t => [t.id, t]));
+  root.querySelectorAll('[data-task]').forEach(row => {
+    const t = by[row.dataset.task]; if (!t) return;
+    row.querySelector('input').onchange = async e => {
+      const box = e.target, { error } = await sb.from('client_tasks').update({ done_at: box.checked ? new Date().toISOString() : null }).eq('id', t.id);
+      if (error) { box.checked = !box.checked; return toast(error.message, true); }
+      toast(box.checked ? 'Done' : 'Reopened'); again();
+    };
+    row.querySelector('[data-tkedit]').onclick = async () => {
+      const v = await modalForm('Change task', tkFields(), { title: t.title, due_on: t.due_on || '' });
+      if (!v) return;
+      if (!v.title) return toast('Say what needs doing.', true);
+      const { error } = await sb.from('client_tasks').update({ title: v.title.slice(0, 200), due_on: v.due_on }).eq('id', t.id);
+      if (error) return toast(error.message, true); toast('Saved'); again();
+    };
+    row.querySelector('[data-tkdel]').onclick = async () => {
+      if (!(await confirmBox(`Delete the task “${t.title}”?`))) return;
+      const { error } = await sb.from('client_tasks').delete().eq('id', t.id);
+      if (error) return toast(error.message, true); toast('Deleted'); again();
+    };
+  });
+}
+// On a client's page: open tasks, then the finished ones folded away.
+function tkSection(tasks, reqs) {
+  const lab = Object.fromEntries(reqs.map(r => [r.id, r.label || 'Leisure trip']));
+  const ctx = t => [t.request_id && lab[t.request_id] ? esc(lab[t.request_id]) : '', t.source === 'auto' ? 'automatic follow-up' : ''].filter(Boolean).join(' · ');
+  const open = tasks.filter(t => !t.done_at), done = tasks.filter(t => t.done_at).sort((a, b) => b.done_at.localeCompare(a.done_at));
+  return `<section class="s ctasks"><div class="tkhead"><h3>Tasks</h3><button class="btn2 mini" id="tkadd">Add task</button></div>
+    ${open.length ? open.map(t => tkRow(t, ctx(t))).join('') : '<p class="muted tknone">Nothing to do for this client right now. Moving a trip to a new stage adds its follow-up here.</p>'}
+    ${done.length ? `<details class="tkdone"><summary>Done (${done.length})</summary>${done.slice(0, 30).map(t => tkRow(t, ctx(t))).join('')}</details>` : ''}</section>`;
+}
+// Open tasks across clients, soonest first. An advisor only ever receives their own clients' tasks.
+async function tkMineLoad() {
+  const { data, error } = await sb.from('client_tasks').select(TASK_COLS + ',clients(given_name,surname,preferred_name),trip_requests(label)').is('done_at', null).order('due_on', { ascending: true, nullsFirst: false }).limit(300);
+  if (error) throw new Error(error.message);
+  return data.filter(t => t.clients);
+}
+function tkMineHtml(tasks, max = 8) {
+  const me = String(profile.email || '').toLowerCase(), late = tasks.filter(t => t.due_on && tkDays(t.due_on) < 0).length;
+  const ctx = t => [`<a href="#/client/${t.client_id}">${esc(cName(t.clients))}</a>`, t.trip_requests?.label ? esc(t.trip_requests.label) : '', isAdmin() && t.advisor_email !== me ? esc(t.advisor_email.split('@')[0]) : ''].filter(Boolean).join(' · ');
+  if (!tasks.length) return '<p class="muted tknone">Nothing to do. Follow-ups appear here when a trip moves to a new stage, and you can add your own from a client’s page.</p>';
+  return `${tasks.slice(0, max).map(t => tkRow(t, ctx(t))).join('')}
+    <p class="tkfoot">${[late ? `${late} overdue` : '', tasks.length > max ? `${tasks.length - max} more on the clients’ pages` : '', isAdmin() ? 'you see everyone’s as an admin' : ''].filter(Boolean).join(' · ')}</p>`;
+}
+
+/* ---------- pipeline board (pb): answered trip requests, one column per stage, drag a card to move it ----------
+   Moving a card only changes the request's stage; the database then adds the follow-up task and the timeline entry. */
+let pbQ = '';
+const PB_OLD = 12;                                     // finished columns show this many, newest first
+async function renderBoard(alive = () => true) {
+  if (!clientsGate()) return;
+  const [{ data: reqs, error: e1 }, { data: tasks, error: e2 }] = await Promise.all([
+    sb.from('trip_requests').select('id,client_id,label,status,stage,stage_changed_at,submitted_at,seen_at,expires_at,dest:answers->>destination,when:answers->>when,clients(given_name,surname,preferred_name,advisor_code)').in('status', ['submitted', 'sent']).order('submitted_at', { ascending: false, nullsFirst: false }),
+    sb.from('client_tasks').select('id,request_id,title,due_on').is('done_at', null).not('request_id', 'is', null).order('due_on', { ascending: true, nullsFirst: false })]);
+  if (!alive()) return;
+  if (e1 || e2) throw new Error((e1 || e2).message);
+  const again = () => renderBoard(alive);
+  const next = {}; for (const t of tasks) if (!next[t.request_id]) next[t.request_id] = t;
+  const live = reqs.filter(r => r.status === 'submitted' && r.clients), waiting = reqs.filter(r => r.status === 'sent' && !cExpired(r)).length;
+  const opts = r => C_STAGES.map(([k, l]) => `<option value="${k}" ${(r.stage || 'new') === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  const card = r => {
+    const t = next[r.id], d = Math.max(0, Math.floor((Date.now() - new Date(r.stage_changed_at || r.submitted_at)) / 864e5)), sub = [r.dest, r.when].filter(Boolean).join(' · ');
+    return `<article class="pbcard" draggable="true" data-id="${r.id}" data-h="${esc(`${r.clients.given_name} ${r.clients.surname} ${r.clients.preferred_name || ''} ${r.label || ''} ${r.dest || ''}`.toLowerCase())}">
+      <a class="pbname" href="#/client/${r.client_id}" draggable="false">${cIsNew(r) ? C_NEW + ' ' : ''}${esc(cName(r.clients))}</a>
+      <span class="pbtrip">${esc(r.label || 'Leisure trip')}${isAdmin() && r.clients.advisor_code ? ` · ${esc(r.clients.advisor_code)}` : ''}</span>
+      ${sub ? `<span class="pbsub">${esc(sub)}</span>` : ''}
+      ${t ? `<span class="pbtask${t.due_on && tkDays(t.due_on) < 0 ? ' late' : ''}">${esc(t.title)}${t.due_on ? ` · ${tkDays(t.due_on) === 0 ? 'today' : tkShort(t.due_on)}` : ''}</span>` : ''}
+      <span class="pbfoot"><span>${d < 1 ? 'Moved here today' : d === 1 ? '1 day here' : `${d} days here`}</span><select class="pbmove" data-move="${r.id}" aria-label="Move to another stage">${opts(r)}</select></span></article>`;
+  };
+  const col = ([k, l]) => {
+    const all = live.filter(r => (r.stage || 'new') === k).sort((a, b) => String(b.stage_changed_at || b.submitted_at).localeCompare(String(a.stage_changed_at || a.submitted_at)));
+    const fin = ['complete', 'closed_no_booking'].includes(k), list = fin ? all.slice(0, PB_OLD) : all;
+    return `<section class="pbcol${fin ? ' fin' : ''}" data-stage="${k}" aria-label="${esc(l)}"><h3>${esc(l)} <span class="pbn">${all.length}</span></h3>
+      <div class="pbcards">${list.map(card).join('')}</div>${all.length > list.length ? `<p class="pbmore">${all.length - list.length} older not shown</p>` : ''}</section>`;
+  };
+  app.innerHTML = `<div class="pboard">
+    <div class="pbhead"><h2>Clients</h2>${cViews('board')}<input type="search" id="pbq" placeholder="Search name, trip or destination" value="${esc(pbQ)}" aria-label="Search the board"></div>
+    <p class="pbhint">Drag a trip to the stage it has reached. A follow-up task is added when a stage has one.${waiting ? ` ${waiting} ${waiting === 1 ? 'request is' : 'requests are'} still waiting on the client and will appear under New request once answered.` : ''}${isAdmin() ? ' You see everyone’s as an admin.' : ''}</p>
+    <div class="pbcols">${C_STAGES.map(col).join('')}</div></div>`;
+  const filter = () => { const w = pbQ.toLowerCase().split(/\s+/).filter(Boolean); app.querySelectorAll('.pbcard').forEach(c => { c.hidden = !w.every(x => c.dataset.h.includes(x)); }); };
+  filter(); document.getElementById('pbq').oninput = e => { pbQ = e.target.value; filter(); };
+  const move = async (id, stage) => {
+    const r = live.find(x => x.id === id), el = app.querySelector(`.pbcard[data-id="${id}"]`);
+    if (!r || (r.stage || 'new') === stage) return;
+    const to = app.querySelector(`.pbcol[data-stage="${stage}"] .pbcards`); if (el && to) to.prepend(el);   // show it at once, then save
+    const { error } = await sb.from('trip_requests').update({ stage }).eq('id', id);
+    toast(error ? error.message : `${cName(r.clients)}: ${cStage(stage)}`, !!error);
+    if (alive()) again();
+  };
+  let dragId = null;
+  app.querySelectorAll('.pbcard').forEach(c => {
+    c.ondragstart = e => { dragId = c.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); setTimeout(() => c.classList.add('drag'), 0); };
+    c.ondragend = () => { dragId = null; c.classList.remove('drag'); app.querySelectorAll('.pbcol.over').forEach(x => x.classList.remove('over')); };
+  });
+  app.querySelectorAll('.pbcol').forEach(colEl => {
+    colEl.ondragover = e => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; colEl.classList.add('over'); };
+    colEl.ondragleave = e => { if (!colEl.contains(e.relatedTarget)) colEl.classList.remove('over'); };
+    colEl.ondrop = e => { e.preventDefault(); const id = dragId || e.dataTransfer.getData('text/plain'); colEl.classList.remove('over'); move(id, colEl.dataset.stage); };
+  });
+  app.querySelectorAll('[data-move]').forEach(sel => sel.onchange = () => move(sel.dataset.move, sel.value));
+  window.scrollTo(0, 0);
 }
