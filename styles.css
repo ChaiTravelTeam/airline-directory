@@ -558,3 +558,33 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .pbmore{margin:8px 6px 0;font-size:12px;color:var(--muted)}
 @media (hover:none),(max-width:860px){.pbmove{display:block}.pbcard{cursor:default}}
 @media (max-width:860px){.pbcols{grid-template-columns:repeat(6,78vw);scroll-snap-type:x mandatory}.pbcol{scroll-snap-align:start}.epage .pbhead input[type=search]{flex:1 1 100%;margin-left:0}}
+
+/* client activity timeline */
+.ctl{margin-top:32px}
+.tlhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.ctl h3{margin:0;font-family:var(--serif);font-weight:500;font-size:20px}
+.tlfilt{display:flex;gap:4px;flex-wrap:wrap}
+.tlf{height:30px;padding:0 12px;border:1px solid var(--hair);border-radius:999px;background:var(--bg);color:var(--ink2);font-size:13px;cursor:pointer}
+.tlf.on{background:var(--navy-soft);border-color:var(--navy-soft);color:var(--navy);font-weight:500}
+.tladd{display:grid;grid-template-columns:110px 210px 1fr;gap:8px;align-items:start;padding:14px 16px;border:1px solid var(--hair);border-radius:var(--r);background:var(--band)}
+.tladd select,.tladd input,.tladd textarea{height:38px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);font:inherit;font-size:14px;color:var(--ink);min-width:0;width:100%;box-sizing:border-box}
+.tladd textarea{grid-column:1/-1;height:auto;padding:8px 10px;resize:vertical}
+.tladd button{grid-column:1/-1;justify-self:end;margin:0}
+.tlist{list-style:none;margin:18px 0 0;padding:0}
+.tli{position:relative;display:flex;gap:14px;padding:0 0 18px 2px}
+.tli::before{content:'';position:absolute;left:6px;top:14px;bottom:-4px;width:1px;background:var(--hair)}
+.tli:last-child::before{display:none}
+.tldot{flex:none;width:9px;height:9px;margin-top:5px;border-radius:50%;background:var(--bg);border:2px solid var(--line);position:relative}
+.tl-call .tldot,.tl-note .tldot{border-color:var(--navy);background:var(--navy)}
+.tl-email .tldot{border-color:var(--navy)}
+.tl-stage_change .tldot,.tl-booking .tldot{border-color:var(--ok)}
+.tlbody{min-width:0;flex:1}
+.tltop{display:flex;align-items:baseline;gap:8px;font-size:12px}
+.tlkind{font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:11px;color:var(--ink2)}
+.tltitle{font-size:14px;font-weight:500;margin-top:2px;overflow-wrap:anywhere}
+.tltext{margin:4px 0 0;font-size:14px;color:var(--ink2);white-space:pre-wrap;overflow-wrap:anywhere}
+.tlopen{display:inline-block;margin-top:4px;font-size:13px;color:var(--link)}
+.tldel{margin-left:auto;border:0;background:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
+.tldel:hover{color:var(--ink)}
+.tlnone{margin:16px 0 0;font-size:14px}
+@media(max-width:640px){.tladd{grid-template-columns:1fr 1fr}}

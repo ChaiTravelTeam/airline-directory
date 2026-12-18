@@ -187,7 +187,8 @@ function clientDetail(c, reqs, tasks = []) {
       ${groups.map(([title, keys]) => `<h4 class="ch4">${esc(title)}</h4><dl class="cdl">${keys.map(k => `<dt>${esc(cPrefLabel(k))}</dt><dd>${esc(P[k])}</dd>`).join('')}</dl>`).join('')}</details>`
       : '<p class="muted cnoprefs">No travel-style preferences yet. Their first trip request will start to fill this in.</p>'}</section>
   ${tkSection(tasks, reqs)}
-  <div class="ctrips"><h3>Trips</h3>${reqs.length ? reqs.map(trip).join('') : '<p class="muted">Nothing sent yet. Use “Request a trip” to create a private link for this client.</p>'}</div>`;
+  <div class="ctrips"><h3>Trips</h3>${reqs.length ? reqs.map(trip).join('') : '<p class="muted">Nothing sent yet. Use “Request a trip” to create a private link for this client.</p>'}</div>
+  <section class="ctl" id="ctl" aria-label="Activity"></section>`;
 }
 
 function clientWire(c, reqs, again, tasks = []) {
@@ -223,6 +224,7 @@ function clientWire(c, reqs, again, tasks = []) {
     if (error) return toast(error.message, true); toast('Deleted'); again();
   });
   tpWire(c, reqs);
+  tlLoad(c);
   // opening the client counts as reading the new answers
   const unseen = reqs.filter(cIsNew).map(r => r.id);
   if (unseen.length) sb.from('trip_requests').update({ seen_at: new Date().toISOString() }).in('id', unseen).then(() => {});
@@ -486,4 +488,57 @@ async function renderBoard(alive = () => true) {
   });
   app.querySelectorAll('[data-move]').forEach(sel => sel.onchange = () => move(sel.dataset.move, sel.value));
   window.scrollTo(0, 0);
+}
+
+/* ---------- activity timeline: everything that has happened with this client, newest first ----------
+   Trip request events and stage changes are written by the database as they happen. Calls and notes are added here
+   by the advisor. Emails arrive from Outlook for advisors who have switched that on (subject and a short preview only). */
+const TL_KINDS = { email: 'Email', call: 'Call', note: 'Note', request: 'Trip request', stage_change: 'Stage', booking: 'Booking', task: 'Task' };
+const TL_FILTERS = [['', 'All'], ['talk', 'Calls and notes'], ['email', 'Emails'], ['trip', 'Trips']];
+const TL_IN = { talk: ['call', 'note'], email: ['email'], trip: ['request', 'stage_change', 'booking', 'task'] };
+let tlFilter = '';
+const tlWhen = t => { const d = new Date(t), now = new Date(), day = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
+  return `${day}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`; };
+const tlLocal = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);   // value for a datetime-local input
+const tlLink = u => /^https:\/\//i.test(u || '') ? u : '';
+async function tlLoad(c) {
+  const box = document.getElementById('ctl'); if (!box) return;
+  box.innerHTML = '<h3>Activity</h3><p class="muted">Loading…</p>';
+  const { data, error } = await sb.from('client_activity').select('id,request_id,kind,occurred_at,title,body,meta,actor_email,created_by').eq('client_id', c.id).order('occurred_at', { ascending: false }).limit(300);
+  if (!box.isConnected) return;
+  if (error) { box.innerHTML = `<h3>Activity</h3><p class="muted">The activity list could not be loaded. ${esc(error.message)}</p>`; return; }
+  tlShow(box, c, data);
+}
+function tlShow(box, c, list) {
+  const me = String(profile.email || '').toLowerCase(), mine = a => ['call', 'note'].includes(a.kind) && (isAdmin() || a.created_by === session.user.id);
+  const shown = list.filter(a => !tlFilter || TL_IN[tlFilter].includes(a.kind));
+  const who = a => a.kind === 'email' ? (a.meta?.direction === 'in' ? 'received' : a.meta?.direction === 'out' ? 'sent' : '') : a.actor_email ? (a.actor_email === me ? 'you' : a.actor_email) : a.meta?.event === 'submitted' ? 'the client' : '';
+  const item = a => { const link = a.kind === 'email' ? tlLink(a.meta?.web_link) : '';
+    return `<li class="tli tl-${a.kind}"><i class="tldot" aria-hidden="true"></i><div class="tlbody">
+      <div class="tltop"><span class="tlkind">${esc(TL_KINDS[a.kind] || a.kind)}</span><span class="muted">${esc(tlWhen(a.occurred_at))}${who(a) ? ' · ' + esc(who(a)) : ''}</span>${mine(a) ? `<button class="tldel" data-tldel="${a.id}" title="Delete this entry" aria-label="Delete this entry">×</button>` : ''}</div>
+      <div class="tltitle">${esc(a.title)}</div>${a.body ? `<p class="tltext">${esc(a.body)}</p>` : ''}${link ? `<a class="tlopen" href="${esc(link)}" target="_blank" rel="noopener">Open in Outlook</a>` : ''}</div></li>`; };
+  box.innerHTML = `<div class="tlhead"><h3>Activity</h3><span class="tlfilt" role="group" aria-label="Show">${TL_FILTERS.map(([k, l]) => `<button class="tlf${tlFilter === k ? ' on' : ''}" data-tlf="${k}">${esc(l)}</button>`).join('')}</span></div>
+    <form class="tladd" id="tladd"><select name="kind" aria-label="Type"><option value="note">Note</option><option value="call">Call</option></select>
+      <input type="datetime-local" name="at" aria-label="When" value="${tlLocal(new Date())}" max="${tlLocal(new Date(Date.now() + 864e5))}">
+      <textarea name="text" rows="2" maxlength="4000" placeholder="What was said or agreed" aria-label="Note or call summary"></textarea>
+      <button class="btn2 mini primary" type="submit">Add to timeline</button></form>
+    ${shown.length ? `<ol class="tlist">${shown.map(item).join('')}</ol>` : `<p class="muted tlnone">${list.length ? 'Nothing of this kind yet.' : 'Nothing yet. Trip requests and stage changes appear here by themselves, and you can add a call or a note above.'}</p>`}`;
+  box.querySelectorAll('[data-tlf]').forEach(b => b.onclick = () => { tlFilter = b.dataset.tlf; tlShow(box, c, list); });
+  const form = box.querySelector('#tladd');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const text = form.elements.text.value.trim(), kind = form.elements.kind.value, at = form.elements.at.value ? new Date(form.elements.at.value) : new Date();
+    if (!text) { form.elements.text.focus(); return toast('Write a line about the call or note first.', true); }
+    if (isNaN(at)) return toast('That date doesn’t look right.', true);
+    const first = text.split('\n')[0].trim(), cut = first.length > 120, title = cut ? first.slice(0, 117) + '…' : first, rest = cut ? text : text.slice(text.indexOf(first) + first.length).trim(), btn = form.querySelector('button'); btn.disabled = true;
+    const { error } = await sb.from('client_activity').insert({ client_id: c.id, kind, occurred_at: at.toISOString(), title, body: rest || null, actor_email: String(session.user.email || '').toLowerCase(), created_by: session.user.id });
+    btn.disabled = false;
+    if (error) return toast(error.message, true);
+    toast(kind === 'call' ? 'Call added' : 'Note added'); tlLoad(c);
+  };
+  box.querySelectorAll('[data-tldel]').forEach(b => b.onclick = async () => {
+    if (!(await confirmBox('Delete this entry from the timeline? This can’t be undone.'))) return;
+    const { error } = await sb.from('client_activity').delete().eq('id', b.dataset.tldel);
+    if (error) return toast(error.message, true); toast('Deleted'); tlLoad(c);
+  });
 }
