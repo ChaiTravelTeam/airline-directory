@@ -588,3 +588,7 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .tldel:hover{color:var(--ink)}
 .tlnone{margin:16px 0 0;font-size:14px}
 @media(max-width:640px){.tladd{grid-template-columns:1fr 1fr}}
+.tlmail{margin-right:auto;border:0;background:none;padding:0;color:var(--link);font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.tlmodal p.muted{font-size:14px;margin:0 0 12px}
+.tlstate{font-size:14px;font-weight:500;margin:0 0 14px;padding:8px 12px;border-radius:var(--r-s);background:var(--nobg);color:var(--no)}
+.tlstate.on{background:var(--okbg);color:var(--ok)}
