@@ -133,6 +133,9 @@ async function loadBrand(force) {
   try { const { data } = await sb.rpc('my_company'); const c = Array.isArray(data) ? data[0] : null; if (c?.logo_path) return setBrand(logoUrl(c.logo_path), c.name); } catch (_) {}
   setBrand(CHAI_LOGO, 'Chai Travel Advisors');
 }
+// "Last active" on Admin: stamped when the portal is opened (the database writes at most once an hour).
+let SEEN_FOR = null;
+function touchSeen() { if (!profile || SEEN_FOR === profile.email) return; SEEN_FOR = profile.email; sb.rpc('touch_last_seen').then(() => {}, () => {}); }
 async function loadProfile() {
   const { data } = await sb.from('profiles').select('email,full_name,role,is_active').eq('id', session.user.id).maybeSingle();
   profile = data;
@@ -338,7 +341,7 @@ async function route() {
   if (!profile) await loadProfile();
   if (seq !== routeSeq) return;
   if (!profile || !profile.is_active) return renderNotAuthorized();
-  loadBrand();
+  loadBrand(); touchSeen();
   if (typeof clientsInit === 'function') { await clientsInit(); if (seq !== routeSeq) return; }
   const showClients = typeof clientsOn === 'function' && clientsOn();
   const onClients = showClients && location.hash.startsWith('#/client');
