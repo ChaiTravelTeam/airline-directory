@@ -592,3 +592,7 @@ details.closed{margin:14px 0 28px;font-size:14px}
 .tlmodal p.muted{font-size:14px;margin:0 0 12px}
 .tlstate{font-size:14px;font-weight:500;margin:0 0 14px;padding:8px 12px;border-radius:var(--r-s);background:var(--nobg);color:var(--no)}
 .tlstate.on{background:var(--okbg);color:var(--ok)}
+
+/* sign-in page at an agency's own address */
+.login p.lbrand{margin:0 0 8px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--navy)}
+.login img.co{width:auto;max-width:220px;max-height:90px;object-fit:contain}

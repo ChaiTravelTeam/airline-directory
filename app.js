@@ -1,4 +1,4 @@
-/* Chai Travel Advisors · Airline Directory · v22 */
+/* Chai Travel Advisors · Advisor Portal (formerly Airline Directory) */
 const SUPABASE_URL = 'https://ijidkximugxmbxwbvdcs.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_wN5ikRMw9-4K8kS1B2_xJw_E1DNjXdv'; // publishable key: safe in the page, RLS enforces access
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -23,16 +23,30 @@ const isAdmin = () => profile?.role === 'admin';
 const MON = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 const fmtDate = d => { if (!d) return ''; const [y, m, dd] = d.split('-'); return dd + MON[+m - 1] + y.slice(2); };
 
+/* ---------- branded addresses ----------
+   The same site answers at /, /slate/, /travelong/ and so on. The first part of the address picks whose name and
+   logo the sign-in page shows (companies.slug, read through public_brand). What a person can open after signing in
+   still comes only from their own company and access, never from the address. */
+const CHAI_LOGO = '/chai-logo.png';
+const PATH_SLUG = (location.pathname.match(/^\/([a-z0-9][a-z0-9-]{1,30})\/(?:index\.html)?$/) || [])[1] || null;
+let PATH_BRAND;                                   // undefined = not looked up yet, null = none
+async function pathBrand() {
+  if (PATH_BRAND !== undefined) return PATH_BRAND;
+  PATH_BRAND = null;
+  if (PATH_SLUG) try { const { data } = await sb.rpc('public_brand', { p_slug: PATH_SLUG }); const b = Array.isArray(data) ? data[0] : data; if (b && b.name) PATH_BRAND = b; } catch (_) {}
+  return PATH_BRAND;
+}
+
 /* ---------- auth ---------- */
 let session = null, profile = null;
 const SITE = location.origin + location.pathname.replace(/[^/]*$/, '');
 
 function renderLogin(msg) {
-  hdrRight.innerHTML = ''; BRAND_FOR = null; setBrand('chai-logo.png', 'Chai Travel Advisors');
+  hdrRight.innerHTML = ''; BRAND_FOR = null; setBrand(CHAI_LOGO, 'Chai Travel Advisors');
   app.className = '';
   app.innerHTML = `<div class="login">
-    <img src="chai-logo.png" alt="Chai Travel Advisors">
-    <div><h2>Airline Directory</h2><p style="margin-top:10px">Every carrier. One <em>resource.</em></p></div>
+    <img src="${CHAI_LOGO}" alt="Chai Travel Advisors" id="login-logo">
+    <div><p class="lbrand" id="login-co" hidden></p><h2>Advisor Portal</h2><p style="margin-top:10px">Every tool. One <em>sign-in.</em></p></div>
     <div class="btns">
     <button class="btn" id="g"><svg viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.5-.8-3-.8-4.6s.3-3.1.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.3 0 11.7-2.1 15.6-5.7l-7.7-6c-2.1 1.4-4.8 2.3-7.9 2.3-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg><span>Continue with Google</span></button>
     <button class="btn" id="m"><svg viewBox="0 0 23 23"><path fill="#f35325" d="M1 1h10v10H1z"/><path fill="#81bc06" d="M12 1h10v10H12z"/><path fill="#05a6f0" d="M1 12h10v10H1z"/><path fill="#ffba08" d="M12 12h10v10H12z"/></svg><span>Continue with Microsoft</span></button>
@@ -44,12 +58,18 @@ function renderLogin(msg) {
       <button type="submit" class="btn2 primary" id="ml-go">Email me a sign-in code</button>
       <p class="hint">No Google or Microsoft account? We’ll email you a one-time sign-in code.</p>
     </form>
-    <p class="fine">${msg ? esc(msg) : 'Access is by invitation. Not on the list? <a href="mailto:michael@chaitravel.com?subject=Airline%20Directory%20access">Ask an administrator</a>.'}</p>
+    <p class="fine">${msg ? esc(msg) : 'Access is by invitation. Not on the list? <a href="mailto:michael@chaitravel.com?subject=Advisor%20Portal%20access">Ask an administrator</a>.'}</p>
     <p class="foot">Chai Travel Advisors · internal use</p>
   </div>`;
   document.getElementById('g').onclick = () => sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: SITE } });
   document.getElementById('m').onclick = () => sb.auth.signInWithOAuth({ provider: 'azure', options: { redirectTo: SITE, scopes: 'email openid profile' } });
   document.getElementById('magic').onsubmit = sendMagicLink;
+  pathBrand().then(b => {
+    const co = document.getElementById('login-co'), img = document.getElementById('login-logo');
+    if (!b || !co) return;
+    co.textContent = b.name; co.hidden = false;
+    if (b.logo_path) { img.src = logoUrl(b.logo_path); img.alt = b.name; img.classList.add('co'); setBrand(logoUrl(b.logo_path), b.name); }
+  });
 }
 
 async function sendMagicLink(e) {
@@ -98,7 +118,7 @@ function renderNotAuthorized() {
   document.getElementById('out').onclick = signOut;
   app.innerHTML = `<div class="notice"><h2 style="margin-top:0">Not yet authorized</h2>
     <p>You signed in as <strong>${esc(session.user.email)}</strong>, but that address isn’t on the Chai Travel advisor list for this directory.</p>
-    <p>If you’re a Chai advisor, email <a href="mailto:michael@chaitravel.com?subject=Airline%20Directory%20access">michael@chaitravel.com</a> from the address you’d like to use and we’ll add you.</p></div>`;
+    <p>If you’re a Chai advisor, email <a href="mailto:michael@chaitravel.com?subject=Advisor%20Portal%20access">michael@chaitravel.com</a> from the address you’d like to use and we’ll add you.</p></div>`;
 }
 
 async function signOut() { await sb.auth.signOut(); session = null; profile = null; location.hash = '#/'; renderLogin(); }
@@ -106,12 +126,12 @@ async function signOut() { await sb.auth.signOut(); session = null; profile = nu
 // Company logo top left: a signed-in person whose company has a logo sees it in place of Chai's.
 const logoUrl = p => `${SUPABASE_URL}/storage/v1/object/public/logos/${p.split('/').map(encodeURIComponent).join('/')}`;
 let BRAND_FOR = null;
-function setBrand(src, alt) { const img = document.querySelector('.brand img'); if (!img) return; if (img.getAttribute('src') !== src) img.setAttribute('src', src); img.alt = alt; img.classList.toggle('co', src !== 'chai-logo.png'); }
+function setBrand(src, alt) { const img = document.querySelector('.brand img'); if (!img) return; if (img.getAttribute('src') !== src) img.setAttribute('src', src); img.alt = alt; img.classList.toggle('co', src !== CHAI_LOGO); }
 async function loadBrand(force) {
   if (!profile || (!force && BRAND_FOR === profile.email)) return;
   BRAND_FOR = profile.email;
   try { const { data } = await sb.rpc('my_company'); const c = Array.isArray(data) ? data[0] : null; if (c?.logo_path) return setBrand(logoUrl(c.logo_path), c.name); } catch (_) {}
-  setBrand('chai-logo.png', 'Chai Travel Advisors');
+  setBrand(CHAI_LOGO, 'Chai Travel Advisors');
 }
 async function loadProfile() {
   const { data } = await sb.from('profiles').select('email,full_name,role,is_active').eq('id', session.user.id).maybeSingle();
