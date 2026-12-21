@@ -269,7 +269,7 @@ async function renderAdmin() {
   // company filter: '' = everyone, '-' = no company
   const inCo = u => !adminCo || (adminCo === '-' ? !coOf(u.email) : ACC[u.email]?.company_id === adminCo);
   const rows = (list || []).filter(inCo).filter(u => !adminQ || (u.email + ' ' + (u.full_name || '') + ' ' + advCodeText(CODES, u.email)).toLowerCase().includes(adminQ.toLowerCase()));
-  const seen = e => { const p = (profs || []).find(x => x.email === e); return p?.last_seen_at ? new Date(p.last_seen_at).toLocaleDateString() : '<span class="empty">never</span>'; };
+  const seen = e => { const p = (profs || []).find(x => x.email === e); return p?.last_seen_at ? 'last active ' + new Date(p.last_seen_at).toLocaleDateString() : '<span class="empty">never signed in</span>'; };
   app.innerHTML = `<a class="back" href="#/">← All airlines</a>
   <div class="ahead"><h2>Admin</h2><span class="src">${(list || []).length} on the access list · ${(list || []).filter(u => u.role === 'admin').length} admins</span></div>
   ${reports?.length ? `<section class="s"><h3>Needs review (${reports.length})</h3><p class="muted">Apply change updates the carrier page and closes the item. Dismiss and Mark done only close the item — they change nothing on the carrier page. When an item a person reported is closed, you can email them that it’s done.</p>${reports.map(repCard).join('')}</section>` : ''}
