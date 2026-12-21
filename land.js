@@ -112,7 +112,7 @@ async function renderPartnersHome(alive = () => true) {
     <div class="lmosaic">${LAND_CATS.filter(c => uniq(c.key)).map((c, i) => `<a class="lphoto${i === 0 ? ' big' : ''}" href="#/partners/${c.key}" style="background-image:${landBg(c.key)}"><span class="lp-txt"><span class="lp-n">${uniq(c.key)} ${uniq(c.key) === 1 ? esc(c.one) : esc(c.one) + 's'}</span><span class="lp-nm">${esc(c.name)}</span></span><span class="lp-go" aria-hidden="true">→</span></a>`).join('')}</div>`}
   </div>`;
   const qi = document.getElementById('lq');
-  qi.oninput = e => { landQ = e.target.value; const pos = qi.selectionStart; renderPartnersHome().then(() => { const n = document.getElementById('lq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  liveSearch(qi, v => { landQ = v; }, () => renderPartnersHome());
 }
 
 function landTile(l) {
@@ -163,7 +163,7 @@ async function renderPartnerCategory(key, alive = () => true) {
   <div class="wrap-in index-body">${isAdmin() ? '<p style="margin:20px 0 0"><button class="btn2" id="ladd">Add partner</button></p>' : ''}${body}</div>`;
   const addB = document.getElementById('ladd'); if (addB) addB.onclick = () => landAddPartner(key);
   const qi = document.getElementById('lq');
-  qi.oninput = e => { landQ = e.target.value; const pos = qi.selectionStart; renderPartnerCategory(key).then(() => { const n = document.getElementById('lq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  liveSearch(qi, v => { landQ = v; }, () => renderPartnerCategory(key));
   const sel = document.getElementById('lsub'); if (sel) sel.onchange = () => { landSub = sel.value; renderPartnerCategory(key); };
   const po = document.getElementById('lprefonly'); if (po) po.onchange = () => { landPref = po.checked; renderPartnerCategory(key); };
 }

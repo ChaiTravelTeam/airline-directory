@@ -196,7 +196,7 @@ async function renderIndex(alive = () => true) {
   </div>
   <footer class="site"><div class="wrap-in"><p class="note">Contract terms are an index of the documents on file, not verified commission rules.</p><p class="note">Source: airline partnership pages, US point of sale.</p></div></footer>`;
   const qi = document.getElementById('q');
-  qi.oninput = e => { q = e.target.value; const pos = qi.selectionStart; renderIndex().then(() => { const n = document.getElementById('q'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  liveSearch(qi, v => { q = v; }, () => renderIndex());
   document.getElementById('qx').onclick = () => { q = ''; renderIndex().then(() => document.getElementById('q')?.focus()); };
   document.querySelectorAll('.seg button').forEach(b => b.onclick = () => { filter = b.dataset.f; renderIndex(); });
   const more = document.getElementById('more'); if (more) more.onclick = () => { showRest = true; renderIndex(); };

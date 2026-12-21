@@ -1,5 +1,26 @@
 /* Chai Travel Advisors · Airline Directory · editor + admin (admins only) */
 
+/* Search boxes that redraw the page as you type. Waits for a short pause before redrawing, and after a redraw puts
+   back whatever was typed in the meantime with the cursor where it really is, so fast typing can't come out jumbled. */
+const LIVE_Q = { id: null, val: '', pos: 0, seq: 0, t: null };
+function liveSearch(el, set, redraw) {
+  if (!el) return;
+  el.oninput = () => {
+    set(el.value); LIVE_Q.id = el.id; LIVE_Q.val = el.value; LIVE_Q.pos = el.selectionStart;
+    clearTimeout(LIVE_Q.t);
+    LIVE_Q.t = setTimeout(() => {
+      const my = ++LIVE_Q.seq;
+      Promise.resolve(redraw()).then(() => {
+        if (my !== LIVE_Q.seq) return;                       // a newer redraw is coming
+        const n = document.getElementById(LIVE_Q.id); if (!n) return;
+        if (n.value !== LIVE_Q.val) { n.value = LIVE_Q.val; set(LIVE_Q.val); }
+        n.focus(); try { n.setSelectionRange(LIVE_Q.pos, LIVE_Q.pos); } catch (_) {}
+      }, () => {});
+    }, 180);
+  };
+}
+
+
 /* ---------- generic modal form ---------- */
 function modalForm(title, fields, values = {}, okLabel = 'Save') {
   return new Promise(resolve => {
@@ -284,7 +305,7 @@ async function renderAdmin() {
   </tbody></table></div></section>`;
   document.getElementById('aco').onchange = e => { adminCo = e.target.value; renderAdmin(); };
   app.querySelectorAll('[data-show-co]').forEach(a => a.onclick = ev => { ev.preventDefault(); adminCo = a.dataset.showCo; renderAdmin().then(() => document.getElementById('aq')?.closest('section')?.scrollIntoView({ behavior: 'smooth' })); });
-  const aq = document.getElementById('aq'); aq.oninput = e => { adminQ = e.target.value; const pos = aq.selectionStart; renderAdmin().then(() => { const n = document.getElementById('aq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }); };
+  liveSearch(document.getElementById('aq'), v => { adminQ = v; }, () => renderAdmin());
   const byEmail = e => (list || []).find(u => u.email === e);
   accWire({ companies: COS, access: ACC0 || [], allow: list || [], again: () => renderAdmin() });
   app.querySelector('[data-add-user]').onclick = async () => { const pv = modalForm('Add person', [...F.user, ...accFields], { modules: coMods('').join(', ') }); followCompany(); const v = await pv; if (v && v.email) { const em = v.email.toLowerCase(), acc = accOf(v), ck = advCodeCheck(CODES, em, v.codes); if (ck.err) return toast(ck.err, true); const def = { default_pcc: v.default_pcc, agency_profile: v.agency_profile }; accKeys.forEach(k => delete v[k]); if (await run(sb.from('allowlist').insert({ ...v, email: em, added_by: profile.email }), 'Added')) { if (acc.company_id || acc.iata || acc.extra_modules.length || acc.removed_modules.length) await saveAcc(em, acc); if (await advCodeSave(CODES, em, ck.want)) await advDefSave(em, def, ck.want); renderAdmin(); } } };
