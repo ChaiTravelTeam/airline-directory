@@ -1,6 +1,8 @@
 /* Chai Travel Advisors · Companies, sections people see, Excel import · admins only
    Shown on the Admin page (renderAdmin in edit.js) since v44; #/partners-access now forwards there. Uses modalForm/toast from edit.js. */
-const ACC_MODULES = [['air', 'Air'], ['land', 'Land'], ['hr', 'HR'], ['accounting', 'Accounting'], ['clients', 'Clients'], ['profiles', 'Profile link'], ['chaiq', 'ChaiQ']];
+// Labels only: the keys on the left are what the database stores, so they never change.
+// 'accounting' is ChaiQ itself; 'chaiq' is early access to the ChaiQ test site through the portal sign-in.
+const ACC_MODULES = [['air', 'Air'], ['land', 'Partners'], ['hr', 'HR'], ['accounting', 'ChaiQ'], ['clients', 'Clients'], ['profiles', 'Profile link'], ['chaiq', 'ChaiQ test (portal sign-in)']];
 const accMods = a => (a || []).map(m => (ACC_MODULES.find(x => x[0] === m) || [m, m])[1]).join(', ') || '—';
 const accParseMods = s => String(s || '').toLowerCase().split(/[,;\s]+/).filter(m => ACC_MODULES.some(x => x[0] === m));
 function accLoadXlsx() {
@@ -25,7 +27,7 @@ function accRows(grid) {           // grid: array of arrays; first row with an e
 // sections a person ends up seeing: admins all; otherwise company defaults + extras − hidden
 const accEff = (u, a, co) => { if (u.role === 'admin') return ACC_MODULES.map(m => m[0]); if (!a) return ['air']; const base = (co && co.default_modules) || ['air']; return [...new Set([...base, ...(a.extra_modules || [])])].filter(m => !(a.removed_modules || []).includes(m)); };
 const accCompaniesHtml = (companies, access) => `<section class="s"><h3>Companies <button class="mini" id="co-add">+ Add company</button></h3>
-  <p class="muted" style="font-size:14px">A company sets which sections its people see by default. A person can be given more (or less) than their company in Edit person. People with no company see Air only. Land is still hidden from non-admins until partners are published.</p>
+  <p class="muted" style="font-size:14px">A company sets which sections its people see by default. A person can be given more (or less) than their company in Edit person. People with no company see Air only. Partners is still hidden from non-admins until partners are published.</p>
   ${companies.map(c => `<div class="erow"><div class="etext">${c.logo_path ? `<img class="colog" src="${logoUrl(c.logo_path)}" alt="">` : ''}<b>${esc(c.name)}</b>${c.iata ? ' · IATA ' + esc(c.iata) : ' · <span class="muted">no IATA</span>'} · sees ${esc(accMods(c.default_modules))}${c.slug ? ` · <a href="/${esc(c.slug)}/" target="_blank" rel="noopener">${esc(location.host)}/${esc(c.slug)}</a>` : ''} · <a href="#" data-show-co="${c.id}">${access.filter(a => a.company_id === c.id).length} people</a></div><div class="eact"><button class="mini" data-co="${c.id}">Edit</button></div></div>`).join('')}</section>`;
 function accWire({ companies, access, allow, again }) {
   const accBy = Object.fromEntries(access.map(a => [a.email, a])), coBy = Object.fromEntries(companies.map(c => [c.id, c]));
