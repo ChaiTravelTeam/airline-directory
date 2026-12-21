@@ -67,7 +67,7 @@ function renderLogin(msg) {
   pathBrand().then(b => {
     const co = document.getElementById('login-co'), img = document.getElementById('login-logo');
     if (!b || !co) return;
-    co.textContent = b.name; co.hidden = false;
+    co.textContent = b.name; co.hidden = false; document.title = `${b.name} · Advisor Portal`;
     if (b.logo_path) { img.src = logoUrl(b.logo_path); img.alt = b.name; img.classList.add('co'); setBrand(logoUrl(b.logo_path), b.name); }
   });
 }
